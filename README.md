@@ -2,7 +2,7 @@
 
 Your runners. At a glance.
 
-**Development release candidate (0.1.0a16).** A free, local, compact Windows utility for monitoring selected GitHub repositories' self-hosted Actions runners. It does not require another hosted service or a running browser dashboard.
+**Development release candidate (0.1.0a17).** A free, local, compact Windows utility for monitoring selected GitHub repositories' self-hosted Actions runners. It does not require another hosted service or a running browser dashboard.
 
 ## Features in this candidate
 

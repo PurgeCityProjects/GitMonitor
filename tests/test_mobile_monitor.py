@@ -96,6 +96,21 @@ class Mobile(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     m.verify_private_paths((folder,),(folder,))
 
+    def test_bounded_post_rejects_ambiguous_framing_without_reading(self):
+        from unittest.mock import Mock
+        from email.message import Message
+        h=m.Handler.__new__(m.Handler)
+        h.connection=Mock()
+        h.rfile=Mock()
+        for lengths,transfer in (([],None),(["257"],None),(["1","1"],None),
+                                 (["0"],None),(["1"],"chunked"),(["x"],None)):
+            h.headers=Message()
+            for length in lengths:h.headers.add_header("Content-Length",length)
+            if transfer:h.headers.add_header("Transfer-Encoding",transfer)
+            self.assertIsNone(h.bounded_post_body())
+        h.rfile.read1.assert_not_called()
+        h.connection.settimeout.assert_not_called()
+
     def test_transport_uses_read_only_fixed_routes(self):
         import ast
         tree=ast.parse(Path(m.__file__).read_bytes())
@@ -136,6 +151,15 @@ class Mobile(unittest.TestCase):
                 self.assertEqual(call("POST","/api/pair",b'{"code":"123456abcdef"}',{"Content-Type":"application/json","Origin":"https://wrong.invalid"})[0],403)
                 self.assertEqual(call("POST","/api/pair",b'{"code":"123456abcdef"}',{"Content-Type":"application/json","Origin":"https://"+s.host})[0],401)
                 active=s.begin_pairing()
+                # A valid active code sent from a foreign origin must produce
+                # a complete 403 and must not consume the code or pair a phone.
+                for _ in range(3):
+                    status,header,body=call("POST","/api/pair",json.dumps({"code":active}),{"Content-Type":"application/json","Origin":"https://wrong.invalid"})
+                    self.assertEqual((status,header,body),(403,None,b""))
+                    self.assertEqual(s.pairing_state(),(active,False))
+                self.assertEqual(call("POST","/api/pair",b"not-json",{"Content-Type":"application/json","Origin":"https://wrong.invalid"})[0],403)
+                self.assertEqual(call("POST","/api/pair",b"not-json",{"Content-Type":"application/json","Origin":"https://"+s.host})[0],400)
+                self.assertEqual(s.pairing_state(),(active,False))
                 code,cookie,_=call("POST","/api/pair",json.dumps({"code":active}),{"Content-Type":"application/json","Origin":"https://"+s.host})
                 self.assertEqual(code,200);self.assertIn("Secure; HttpOnly; SameSite=Strict",cookie)
                 self.assertEqual(call("GET","/api/status",headers={"Cookie":cookie.split(";")[0]})[0],200)

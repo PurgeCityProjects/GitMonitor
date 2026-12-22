@@ -375,13 +375,47 @@ class Handler(BaseHTTPRequestHandler):
         asset=self.server.assets.get(self.path)
         if asset:return self.respond(200,asset[0],asset[1],cache=self.path!="/sw.js")
         return self.respond(404)
-    def do_POST(self):
-        if not self.local() or self.headers.get_all("Origin")!=["https://"+self.server.host]:
-            return self.respond(403)
-        if self.path not in ("/api/pair","/api/logout"):return self.respond(405)
+    def bounded_post_body(self):
+        """Consume only valid, small HTTP bodies before sending a rejection.
+
+        Closing a Windows socket with unread request bytes can reset the
+        connection and discard the 403 response. Never drain unbounded or
+        ambiguous framing. A fixed deadline also bounds slow body delivery.
+        This does not interpret a body or authorize a request.
+        """
         lengths=self.headers.get_all("Content-Length") or []
-        if len(lengths)!=1 or not lengths[0].isdigit() or len(lengths[0])>3 or not 0<int(lengths[0])<=256 or self.headers.get("Transfer-Encoding") or self.headers.get_content_type()!="application/json":return self.respond(400)
-        try:obj=json.loads(self.rfile.read(int(lengths[0])))
+        if (len(lengths)!=1 or not lengths[0].isascii() or
+                not lengths[0].isdigit() or len(lengths[0])>3 or
+                not 0<int(lengths[0])<=256 or
+                self.headers.get_all("Transfer-Encoding")):
+            return None
+        remaining=int(lengths[0])
+        chunks=[]
+        deadline=time.monotonic()+5
+        original_timeout=self.connection.gettimeout()
+        try:
+            while remaining:
+                budget=deadline-time.monotonic()
+                if budget<=0:return None
+                self.connection.settimeout(budget)
+                chunk=self.rfile.read1(remaining)
+                if not chunk:return None
+                chunks.append(chunk)
+                remaining-=len(chunk)
+            return b"".join(chunks)
+        except OSError:
+            return None
+        finally:
+            self.connection.settimeout(original_timeout)
+    def do_POST(self):
+        permitted_origin=self.local() and self.headers.get_all("Origin")==["https://"+self.server.host]
+        body=self.bounded_post_body()
+        # Read bounded framing first so a rejection can be delivered reliably.
+        # No parsing, trust access or pairing side effects before authorization.
+        if not permitted_origin:return self.respond(403)
+        if self.path not in ("/api/pair","/api/logout"):return self.respond(405)
+        if body is None or self.headers.get_content_type()!="application/json":return self.respond(400)
+        try:obj=json.loads(body)
         except (ValueError,UnicodeError):return self.respond(400)
         if self.path=="/api/logout":
             try:self.server.revoke_phone(self.phone_token())
