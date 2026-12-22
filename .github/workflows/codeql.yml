@@ -1,0 +1,93 @@
+name: CodeQL security analysis
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, stabilization/clean-baseline]
+    paths:
+      - 'git_monitor/**'
+      - 'packaging/**'
+      - 'tools/**'
+      - 'tests/**'
+      - '.github/workflows/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'git_monitor/**'
+      - 'packaging/**'
+      - 'tools/**'
+      - 'tests/**'
+      - '.github/workflows/**'
+permissions:
+  contents: read
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  analyze:
+    if: github.repository == 'PurgeCityProjects/GitMonitor' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            os: ubuntu-24.04
+          - language: csharp
+            os: windows-2025
+          - language: javascript-typescript
+            os: ubuntu-24.04
+          - language: actions
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - name: Analyze
+        id: analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: '/language:${{ matrix.language }}'
+          output: '${{ runner.temp }}/codeql-results'
+      - name: Record aggregate results
+        shell: bash
+        env:
+          SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+          LANGUAGE: ${{ matrix.language }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          files = sorted(Path(os.environ["SARIF_DIR"]).glob("*.sarif"))
+          if not files:
+              raise SystemExit("Expected CodeQL SARIF results")
+          counts = {}
+          for path in files:
+              report = json.loads(path.read_text(encoding="utf-8-sig"))
+              for run in report.get("runs", []):
+                  rules = {rule["id"]: rule for rule in run.get("tool", {}).get("driver", {}).get("rules", [])}
+                  for result in run.get("results", []):
+                      if result.get("kind", "fail") != "fail":
+                          continue
+                      severity = rules.get(result.get("ruleId"), {}).get("properties", {}).get("security-severity")
+                      try:
+                          score = float(severity)
+                      except (TypeError, ValueError):
+                          category = "unscored"
+                      else:
+                          category = "critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4 else "low"
+                      counts[category] = counts.get(category, 0) + 1
+          # Do not publish source locations or vulnerability details in logs.
+          print("CODEQL_FINDING_COUNTS|" + os.environ["LANGUAGE"] + "|" + json.dumps(counts, sort_keys=True))
+          PY
