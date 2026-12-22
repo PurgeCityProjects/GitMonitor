@@ -90,7 +90,9 @@ class TrustTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);trust_dir=root/"trust"
             tls,ca=m.certificate(root/"tls","127.0.0.1")
-            client=ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
+            client = ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
+            client.minimum_version = ssl.TLSVersion.TLSv1_2
+            self.assertEqual(tls.minimum_version, ssl.TLSVersion.TLSv1_2)
             assets=m.assets(Path(m.__file__).parent/"mobile_web")
             code="a123456789bc"
             server=None;worker=None

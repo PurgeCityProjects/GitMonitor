@@ -149,9 +149,14 @@ class Mobile(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="gm-tls-") as d:
             folder=Path(d)/"tls";context,ca=m.certificate(folder,"127.0.0.1")
             self.assertEqual({p.name for p in ca.parent.iterdir()},{"phone-ca.cer","chain.pem","server-key.pem"})
-            _,same=m.certificate(folder,"127.0.0.1")
-            self.assertEqual(same,ca)
-            client_context=ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
+            self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+            reopened, same = m.certificate(folder, "127.0.0.1")
+            self.assertEqual(same, ca)
+            self.assertEqual(reopened.minimum_version, ssl.TLSVersion.TLSv1_2)
+            # Specify the protocol floor in tests as well as production; do not
+            # rely on Python/OpenSSL's version-dependent defaults.
+            client_context = ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
+            client_context.minimum_version = ssl.TLSVersion.TLSv1_2
             trust_dir=Path(d)/"trust";s=m.LocalServer("127.0.0.1",0,"127.0.0.0/8",context,m.Feed(),m.assets(Path(m.__file__).parent/"mobile_web"),m.open_phone_trust(trust_dir))
             port=s.server_address[1];s.host="127.0.0.1:"+str(port)
             worker=threading.Thread(target=s.serve_forever,daemon=True);worker.start()
@@ -162,12 +167,28 @@ class Mobile(unittest.TestCase):
                     r=conn.getresponse();return r.status,r.getheader("Set-Cookie"),r.read()
                 finally:conn.close()
             try:
-                untrusted=http.client.HTTPSConnection("127.0.0.1",port,context=ssl.create_default_context(),timeout=5)
+                untrusted_context = ssl.create_default_context()
+                untrusted_context.minimum_version = ssl.TLSVersion.TLSv1_2
+                untrusted = http.client.HTTPSConnection("127.0.0.1", port, context=untrusted_context, timeout=5)
                 try:
                     with self.assertRaises(ssl.SSLCertVerificationError):untrusted.request("GET","/")
                 finally:untrusted.close()
-                wrong=ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
+                wrong = ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
+                wrong.minimum_version = ssl.TLSVersion.TLSv1_2
                 import socket
+                # Confirm an actual verified TLS 1.2 connection, not just a
+                # property assignment. Preserve support for modern TLS 1.3.
+                client_context.maximum_version = ssl.TLSVersion.TLSv1_2
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                    with client_context.wrap_socket(raw, server_hostname="127.0.0.1") as secure:
+                        self.assertEqual(secure.version(), "TLSv1.2")
+                client_context.maximum_version = ssl.TLSVersion.MAXIMUM_SUPPORTED
+                if ssl.HAS_TLSv1_3:
+                    client_context.minimum_version = ssl.TLSVersion.TLSv1_3
+                    with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                        with client_context.wrap_socket(raw, server_hostname="127.0.0.1") as secure:
+                            self.assertEqual(secure.version(), "TLSv1.3")
+                    client_context.minimum_version = ssl.TLSVersion.TLSv1_2
                 with socket.create_connection(("127.0.0.1",port),timeout=5) as raw:
                     with self.assertRaises(ssl.SSLCertVerificationError):
                         with wrong.wrap_socket(raw,server_hostname="127.0.0.2"):pass

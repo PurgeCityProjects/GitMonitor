@@ -43,5 +43,5 @@ Check the exact source revision, version, test outcomes, package integrity, sour
 ### Automated security analysis
 
 - [x] Initial CodeQL workflow executed all four language analyses ([51002299765](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51002299765)).
-- [ ] Classify and review the single unscored Python result; initial results for C#, JavaScript/TypeScript, and Actions were empty.
+- [ ] Resolve the high-severity Python TLS protocol result (`py/insecure-protocol`) identified by [51006055187](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51006055187). Explicit client test floors and server-floor/handshake regressions are implemented; rescan pending. Other three language results were empty.
 - [ ] Confirm Dependabot operation on the final main branch; source configuration alone does not establish activation.
