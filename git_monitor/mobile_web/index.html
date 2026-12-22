@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#170a28"><link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/app.css"><title>Git Monitor</title><script src="/app.js" defer></script></head>
+<body><main><header><div class="brand">PURGE CITY PROJECTS</div><h1>Git Monitor</h1><p class="sub">Mobile · private local connection</p></header>
+<section id="pair" hidden><h2>Connect to your monitor</h2><p>Enter the pairing code from the desktop monitor's <strong>Phone access</strong> menu.</p><form id="pair-form"><label for="code">Pairing code</label><input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="64"><button>Connect</button></form><p id="pair-error" role="status"></p></section>
+<section id="dashboard"><div class="toolbar"><span id="fresh" role="status">Connecting…</span><button id="refresh" type="button">Refresh view</button></div><div id="runners" class="grid" aria-label="Runner status"></div>
+<section class="events"><h2>Observed completions</h2><p class="sub">Since the desktop monitor opened</p><ul id="events"></ul></section>
+<div class="toolbar"><button type="button" id="notify">Enable open-app alerts</button><button type="button" id="logout">Disconnect</button></div></section>
+<footer>Read-only mirror · GitHub job links open separately · Keep Git Monitor running on your PC.</footer></main></body></html>

@@ -1,0 +1,137 @@
+name: CodeQL security analysis
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, stabilization/clean-baseline]
+    paths:
+      - 'git_monitor/**'
+      - 'packaging/**'
+      - 'tools/**'
+      - 'tests/**'
+      - '.github/workflows/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'git_monitor/**'
+      - 'packaging/**'
+      - 'tools/**'
+      - 'tests/**'
+      - '.github/workflows/**'
+permissions:
+  contents: read
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  analyze:
+    if: github.repository == 'PurgeCityProjects/GitMonitor' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            os: ubuntu-24.04
+          - language: csharp
+            os: windows-2025
+          - language: javascript-typescript
+            os: ubuntu-24.04
+          - language: actions
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - name: Analyze
+        id: analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: '/language:${{ matrix.language }}'
+          output: '${{ runner.temp }}/codeql-results'
+      - name: Record aggregate results
+        shell: bash
+        env:
+          SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+          LANGUAGE: ${{ matrix.language }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import math
+          import os
+          import re
+          from collections import Counter
+          from pathlib import Path
+
+          def resolve_rule(run, result):
+              # SARIF can keep rule metadata in tool extensions rather than
+              # the driver. A rule index refers to its own tool component.
+              tool = run.get("tool", {})
+              driver = tool.get("driver", {})
+              extensions = tool.get("extensions", [])
+              reference = result.get("rule", {})
+              component = reference.get("toolComponent", {})
+              index = component.get("index")
+              selected = driver
+              if isinstance(index, int) and 0 <= index < len(extensions):
+                  selected = extensions[index]
+              elif component.get("name"):
+                  selected = next((c for c in [driver, *extensions]
+                                   if c.get("name") == component["name"]), {})
+              identifier = reference.get("id") or result.get("ruleId")
+              rules = selected.get("rules", [])
+              rule_index = reference.get("index", result.get("ruleIndex"))
+              if isinstance(rule_index, int) and 0 <= rule_index < len(rules):
+                  rule = rules[rule_index]
+                  if not identifier or rule.get("id") == identifier:
+                      return rule
+              matches = [rule for item in [driver, *extensions]
+                         for rule in item.get("rules", [])
+                         if identifier and rule.get("id") == identifier]
+              return matches[0] if len(matches) == 1 else {}
+
+          files = sorted(Path(os.environ["SARIF_DIR"]).glob("*.sarif"))
+          if not files:
+              raise SystemExit("Expected CodeQL SARIF results")
+          counts, rule_counts, other_kinds = Counter(), Counter(), Counter()
+          for path in files:
+              report = json.loads(path.read_text(encoding="utf-8-sig"))
+              for run in report.get("runs", []):
+                  for result in run.get("results", []):
+                      kind = result.get("kind", "fail")
+                      if kind not in ("fail", "review", "open"):
+                          other_kinds[kind] += 1
+                          continue
+                      rule = resolve_rule(run, result)
+                      props = rule.get("properties", {})
+                      tags = props.get("tags", [])
+                      try:
+                          score = float(props.get("security-severity"))
+                          if not math.isfinite(score) or not 0 <= score <= 10:
+                              raise ValueError("Invalid security score")
+                      except (TypeError, ValueError):
+                          category = ("security-unscored" if "security" in tags else
+                                      "other-unscored" if rule else "unresolved-rule")
+                      else:
+                          category = "critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4 else "low"
+                      identifier = rule.get("id") or result.get("ruleId") or "unknown"
+                      if not isinstance(identifier, str) or not re.fullmatch(r"[A-Za-z0-9_./-]{1,120}", identifier):
+                          identifier = "unknown"
+                      counts[category] += 1
+                      rule_counts[category + ":" + identifier] += 1
+          # Aggregate only rule identifiers; never log source, locations,
+          # traces, message text, secrets, or raw SARIF.
+          language = os.environ["LANGUAGE"]
+          print("CODEQL_FINDING_COUNTS|" + language + "|" + json.dumps(counts, sort_keys=True))
+          print("CODEQL_RULE_COUNTS|" + language + "|" + json.dumps(rule_counts, sort_keys=True))
+          print("CODEQL_OTHER_RESULT_KINDS|" + language + "|" + json.dumps(other_kinds, sort_keys=True))
+          PY

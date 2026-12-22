@@ -1,0 +1,11 @@
+# Security policy
+
+Git Monitor is a public alpha project. Only the latest qualified public alpha is intended to be supported; earlier development candidates are not supported. Do not install unofficial executables merely because they use a similar name.
+
+Report security issues privately using GitHub's private vulnerability reporting for the official repository once enabled. If private reporting is not available, request a private contact channel without publishing exploit details or credentials in a public issue. Do not include private runner identifiers, tokens, or unredacted diagnostics.
+
+New installations default to restricted authentication; existing configured authentication choices are retained. Restricted authentication uses user-scoped Windows Credential Manager and an allowlist of HTTPS GET endpoints. Configure the fine-grained token with only selected repositories and read-only Administration and Actions permissions. GitHub CLI is an optional compatibility mode with potentially broader credentials. No silent fallback is permitted. The phone feature is off by default; pairing is explicit, single-use, time-limited, rate-limited and revocable. Never expose it publicly or bypass certificate warnings. The optional phone CA is a locally created trust anchor; installing a CA can broaden the phone's trust. Import only your own verified CA, keep the server key private and remove the CA when retiring the companion. See MOBILE.md.
+
+Maintainers review source and build changes, run the automated test and package lifecycle suite, review security reports, and publish corrected release assets and checksums. See SIGNING.md for current signing status. No security audit or signature is a guarantee that an application is free from vulnerabilities. The threat model and maintenance boundaries are described in ARCHITECTURE.md.
+
+Public alpha releases are explicitly not independently audited. The public repository should enable GitHub code scanning, secret scanning, push protection, dependency alerts where supported, and private vulnerability reporting. External security review is welcome; report findings through the private channel. Code signing establishes publisher/build provenance, not absence of vulnerabilities.
