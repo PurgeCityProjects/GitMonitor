@@ -71,17 +71,21 @@ class Mobile(unittest.TestCase):
             self.assertEqual(s.pair(code),(401,None))
 
     def test_reject_broad_phone_key_folder_access(self):
-        from unittest.mock import patch, Mock
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)/"private"
             m.private_folder(folder)
             m.verify_private_paths((folder,),(folder,))
             if m.os.name=="nt":
-                import subprocess
-                with patch("git_monitor.mobile_monitor.subprocess.run",
-                           side_effect=subprocess.CalledProcessError(1,"acl")):
-                    with self.assertRaises(RuntimeError):
+                # Check a real broad Windows ACL, not just a simulated error.
+                m.command([m.system_exe("icacls.exe"),folder,"/grant","*S-1-1-0:(OI)(CI)R"])
+                try:
+                    with self.assertRaisesRegex(RuntimeError,"unexpected access grant"):
                         m.verify_private_paths((folder,),(folder,))
+                    with self.assertRaisesRegex(RuntimeError,"unexpected access grant"):
+                        m.private_folder(folder)
+                finally:
+                    m.command([m.system_exe("icacls.exe"),folder,"/remove:g","*S-1-1-0"])
+                m.verify_private_paths((folder,),(folder,))
             else:
                 folder.chmod(0o755)
                 with self.assertRaises(RuntimeError):
@@ -103,7 +107,7 @@ class Mobile(unittest.TestCase):
             _,same=m.certificate(folder,"127.0.0.1")
             self.assertEqual(same,ca)
             client_context=ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
-            trust_dir=Path(d)/"trust";trust_dir.mkdir();s=m.LocalServer("127.0.0.1",0,"127.0.0.0/8",context,m.Feed(),m.assets(Path(m.__file__).parent/"mobile_web"),m.PhoneTrust(trust_dir))
+            trust_dir=Path(d)/"trust";s=m.LocalServer("127.0.0.1",0,"127.0.0.0/8",context,m.Feed(),m.assets(Path(m.__file__).parent/"mobile_web"),m.open_phone_trust(trust_dir))
             port=s.server_address[1];s.host="127.0.0.1:"+str(port)
             worker=threading.Thread(target=s.serve_forever,daemon=True);worker.start()
             def call(method,path,body=None,headers=None):

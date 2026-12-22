@@ -79,7 +79,10 @@ def ordinary(path,directory=False):
     if not (path.is_dir() if directory else path.is_file()):raise RuntimeError("Invalid mobile path.")
     return path
 
-def verify_private_paths(paths,protected=()):
+def verify_private_paths(paths,protected=(),new=False):
+    # Only pass new=True for files/directories just created by this process.
+    # An elevated Windows token may default ownership to Administrators;
+    # do not accept that group on existing private data.
     for path in paths:ordinary(path,path.is_dir())
     if os.name!="nt":
         for path in paths:
@@ -96,26 +99,39 @@ def verify_private_paths(paths,protected=()):
         "$items=ConvertFrom-Json -InputObject $env:GM_ACL_ITEMS;"
         "foreach($item in $items){"
         "$acl=Get-Acl -LiteralPath $item.path;"
-        "if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $me){throw 'Owner mismatch'};"
-        "if($item.protected -and -not $acl.AreAccessRulesProtected){throw 'Inherited directory ACL'};"
+        "if($item.protected -and -not $acl.AreAccessRulesProtected){Write-Output 'INHERITED_ACL';throw 'Inherited directory ACL'};"
         "$rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]));"
         "$mine=$false;foreach($rule in $rules){"
         "if($rule.AccessControlType -eq 'Allow'){"
         "$sid=$rule.IdentityReference.Value;"
-        "if($sid -notin @($me,'S-1-5-18')){throw 'Unexpected access grant'};"
+        "if($sid -notin @($me,'S-1-5-18')){Write-Output 'UNEXPECTED_GRANT';throw 'Unexpected access grant'};"
         "if($sid -eq $me){$mine=$true}"
-        "}};if(-not $mine){throw 'Owner access missing'}"
-        "};Write-Output 'PRIVATE_ACL_OK'"
+        "}};if(-not $mine){Write-Output 'OWNER_ACCESS_MISSING';throw 'Owner access missing'};"
+        "if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $me){"
+        "if(-not $item.new){Write-Output 'OWNER_MISMATCH';throw 'Owner mismatch'};"
+        "$acl.SetOwner([Security.Principal.SecurityIdentifier]::new($me));"
+        "Set-Acl -LiteralPath $item.path -AclObject $acl;"
+        "$acl=Get-Acl -LiteralPath $item.path;"
+        "if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $me){Write-Output 'OWNER_MISMATCH';throw 'Owner mismatch'};"
+        "if($item.protected -and -not $acl.AreAccessRulesProtected){Write-Output 'INHERITED_ACL';throw 'Inherited directory ACL'};"
+        "$rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]));"
+        "foreach($rule in $rules){if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @($me,'S-1-5-18')){Write-Output 'UNEXPECTED_GRANT';throw 'Unexpected access grant'}}"
+        "}};Write-Output 'PRIVATE_ACL_OK'"
     )
-    env=dict(os.environ,GM_ACL_ITEMS=json.dumps([{"path":str(path),"protected":path in protected} for path in paths]))
+    env=dict(os.environ,GM_ACL_ITEMS=json.dumps([{"path":str(path),"protected":path in protected,"new":new} for path in paths]))
     ps=system_exe("WindowsPowerShell")/"v1.0"/"powershell.exe"
     try:
         result=subprocess.run([str(ps),"-NoProfile","-NonInteractive","-Command",script],
             env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
             check=True,timeout=15,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         if result.stdout.strip()!=b"PRIVATE_ACL_OK":raise RuntimeError("Phone ACL verification failed.")
-    except (OSError,subprocess.SubprocessError):
-        raise RuntimeError("Phone key/trust folder permissions are not private; access refused.") from None
+    except (OSError,subprocess.SubprocessError) as exc:
+        # Retain only a fixed reason code, never paths, SIDs or child diagnostics.
+        reasons={b"OWNER_MISMATCH":"owner mismatch",b"INHERITED_ACL":"inherited directory ACL",
+                 b"UNEXPECTED_GRANT":"unexpected access grant",b"OWNER_ACCESS_MISSING":"owner access missing"}
+        reason=reasons.get(getattr(exc,"stdout",b"").strip() if isinstance(getattr(exc,"stdout",None),bytes) else b"",
+                           "Windows ACL operation failed")
+        raise RuntimeError("Phone key/trust permissions are not private ("+reason+"); access refused.") from None
 
 def private_folder(path):
     if path.exists() or path.is_symlink():
@@ -132,7 +148,16 @@ def private_folder(path):
         command([system_exe("icacls.exe"),path,"/inheritance:r","/grant:r",
                  "*"+sid+":(OI)(CI)F","*S-1-5-18:(OI)(CI)F"])
     else:os.chmod(path,0o700)
-    verify_private_paths((path,),(path,))
+    verify_private_paths((path,),(path,),new=True)
+
+def prepare_new_trust_file(path):
+    verify_private_paths((path,),new=True)
+
+def open_phone_trust(folder):
+    private_folder(folder)
+    record=folder/"phone-trust-v1.json"
+    if record.exists() or record.is_symlink():verify_private_paths((record,))
+    return PhoneTrust(folder,prepare=prepare_new_trust_file)
 
 def certificate(folder,ip):
     # The per-address root signing key is never kept. A change of LAN
@@ -146,7 +171,9 @@ def certificate(folder,ip):
         try:
             from .mobile_tls_windows import generate
             generate(stage,ip)
-            for name in files:ordinary(stage/name)
+            # New files inherit the private DACL; explicitly normalize their
+            # owner before using or promoting the generated identity.
+            verify_private_paths(tuple(stage/name for name in files),new=True)
             context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.minimum_version=ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(stage/"chain.pem",stage/"server-key.pem")
@@ -356,10 +383,7 @@ class Companion:
             context,ca=certificate(self.directory,ip)
             web=assets(Path(__file__).resolve().parent/"mobile_web")
             trust_dir=self.directory/"trusted-phone"
-            private_folder(trust_dir)
-            record=trust_dir/"phone-trust-v1.json"
-            if record.exists() or record.is_symlink():verify_private_paths((record,))
-            trust=PhoneTrust(trust_dir)
+            trust=open_phone_trust(trust_dir)
             if self.stop.is_set():return
             self.server=LocalServer(ip,PORT,network,context,self.feed,web,trust)
             self.info={"url":"https://"+ip+":"+str(PORT)+"/","certificate":str(ca),

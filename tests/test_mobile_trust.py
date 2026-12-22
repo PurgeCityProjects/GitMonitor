@@ -49,16 +49,30 @@ class TrustTests(unittest.TestCase):
                 with self.assertRaises(OSError):t.revoke()
             self.assertTrue(t.authorized(token))
             self.assertTrue(PhoneTrust(Path(d)).authorized(token))
+    def test_unprotected_new_record_is_never_promoted(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as d:
+            check=Mock()
+            trust=PhoneTrust(Path(d),prepare=check)
+            token=trust.pair()
+            check.assert_called_once()
+            record=trust.path.read_bytes()
+            check.side_effect=RuntimeError("New record ownership refused")
+            with self.assertRaises(RuntimeError):trust.pair()
+            self.assertTrue(trust.authorized(token))
+            self.assertEqual(trust.path.read_bytes(),record)
+            self.assertFalse(list(Path(d).glob("*.tmp")))
+
     def test_trusted_tls_cookie_survives_new_server(self):
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d);trust_dir=root/"trust";trust_dir.mkdir()
+            root=Path(d);trust_dir=root/"trust"
             tls,ca=m.certificate(root/"tls","127.0.0.1")
             client=ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
             assets=m.assets(Path(m.__file__).parent/"mobile_web")
             code="a123456789bc"
             server=None;worker=None
             def start():
-                s=m.LocalServer("127.0.0.1",0,"127.0.0.0/8",tls,m.Feed(),assets,PhoneTrust(trust_dir))
+                s=m.LocalServer("127.0.0.1",0,"127.0.0.0/8",tls,m.Feed(),assets,m.open_phone_trust(trust_dir))
                 s.host="127.0.0.1:"+str(s.server_address[1])
                 w=threading.Thread(target=s.serve_forever,daemon=True);w.start()
                 return s,w
@@ -90,13 +104,13 @@ class TrustTests(unittest.TestCase):
                 self.assertIn("Max-Age="+str(COOKIE_MAX_AGE),renewal)
                 server.revoke_phone()
                 self.assertEqual(call("GET","/api/status",cookie=cookie)[0],401)
-                self.assertFalse(PhoneTrust(trust_dir).authorized(token))
+                self.assertFalse(m.open_phone_trust(trust_dir).authorized(token))
                 status,header,_=call("POST","/api/pair",json.dumps({"code":server.begin_pairing()}))
                 self.assertEqual(status,200);cookie=header.split(";")[0]
                 status,header,_=call("POST","/api/logout","{}",cookie)
                 self.assertEqual(status,200);self.assertIn("Max-Age=0",header)
                 self.assertEqual(call("GET","/api/status",cookie=cookie)[0],401)
-                self.assertFalse(PhoneTrust(trust_dir).remembered())
+                self.assertFalse(m.open_phone_trust(trust_dir).remembered())
             finally:
                 if server:stop(server,worker)
             print("GM_PHONE_RESTART_COOKIE_REVOCATION=PASS")

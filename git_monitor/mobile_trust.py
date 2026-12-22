@@ -27,8 +27,9 @@ def ordinary(path, directory=False):
 
 class PhoneTrust:
     """The caller creates the directory using its existing owner-only ACL."""
-    def __init__(self,directory):
+    def __init__(self,directory,prepare=None):
         self.directory=ordinary(Path(directory),True)
+        self.prepare=prepare
         self.path=self.directory/"phone-trust-v1.json"
         self.lock=threading.Lock()
         self.digest=None
@@ -55,6 +56,7 @@ class PhoneTrust:
             fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_BINARY if os.name=="nt" else os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
             with os.fdopen(fd,"wb") as f:
                 f.write(raw);f.flush();os.fsync(f.fileno())
+            if self.prepare is not None:self.prepare(tmp)
             os.replace(tmp,self.path)
             self.digest=digest
         finally:
