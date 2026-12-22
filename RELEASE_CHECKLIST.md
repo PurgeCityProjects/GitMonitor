@@ -33,3 +33,9 @@ Independent human review is welcome after source publication. Public alpha statu
 ## For each new release
 
 Check the exact source revision, version, test outcomes, package integrity, source archive, checksum, release notes, documentation and signature status. Record newly completed acceptance evidence with its version and run link; leave unverified items unchecked. Never skip failing security checks simply to publish.
+
+### Release pipeline isolation
+
+- [ ] Qualify the unified read-only build and artifact handoff on the stabilization branch.
+- [ ] Verify the separate main-only publisher against the final baseline, including exact artifact names, checksum and provenance checks.
+- [ ] Confirm repository-level branch/ruleset protections and vulnerability reporting; source workflow permissions do not substitute for those settings.

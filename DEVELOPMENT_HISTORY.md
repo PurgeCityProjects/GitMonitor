@@ -28,7 +28,7 @@ These are historical build identifiers, not recommendations to install old versi
 ## First clean-baseline qualification
 
 - [Stabilization build 51000021987](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51000021987), source `572f9913e4550a2503ac3b2ec8b09df03de8dedb`: 65/65 tests. Shared private-storage module, exact Windows ACL checks, loopback TLS, persistent phone revocation and synthetic a18-layout upgrade/collision checks passed. No public installer was created.
-- The next source pass makes the ACL verification and trust-record lifecycle readable, removes repeated ACL logic, bounds trust-file reads and protects unrelated files when exclusive temporary-file creation fails. These changes require qualification before the baseline is promoted.
+- The next source pass makes the ACL verification and trust-record lifecycle readable, removes repeated ACL logic, bounds trust-file reads and protects unrelated files when exclusive temporary-file creation fails. These changes passed [stabilization build 51001005845](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51001005845), source `2a59c4440246dcdcc5916381bee19b5641f03d68`: 67/67 tests, native HTTPS and trust restart/revocation, both installer upgrade layouts and new-module collision protection. Both historical public installer digests were independently matched against GitHub's release metadata.
 
 ## Stabilization and evidence policy
 
@@ -48,3 +48,7 @@ These are historical build identifiers, not recommendations to install old versi
 
 No private parent-repository history, personal settings or credentials are
 included in this development record.
+
+## Release authority separation
+
+The unified Windows qualification workflow builds with read-only repository permission. The separate publication job receives only the four qualified artifacts, verifies their identities and checksums, and has write permission only on main. It neither checks out source nor executes the installer. Stabilization runs retain a short-lived qualification artifact without creating a release. This is defense in depth, not a signature or protection against a compromised maintainer.

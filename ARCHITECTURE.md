@@ -51,3 +51,7 @@ The worker owns collection; the mobile companion consumes the desktop snapshot a
 ## Maintenance rules
 
 Keep provider operations read-only, avoid duplicate collectors, do not introduce unnecessary dependencies, preserve the approved compact UI, and keep the package ownership list and build payload synchronized. Refactor one boundary at a time with focused tests. Do not change credentials, installed data or deployment paths in order to make tests pass. See CONTRIBUTING.md and RELEASE_CHECKLIST.md.
+
+## Release pipeline
+
+`.github/workflows/release-build.yml` owns both stabilization and public qualification. The build job reads source and produces exactly four handoff files (Setup, source archive, checksums, BUILD metadata) with read-only repository permissions. The main-only publisher has narrowly scoped write access, does not check out or execute application source, and revalidates the handoff. The stabilization branch never publishes installers to Releases.

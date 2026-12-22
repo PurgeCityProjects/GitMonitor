@@ -2,12 +2,13 @@ name: Public Windows release build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, stabilization/clean-baseline]
     paths:
       - 'git_monitor/**'
       - 'packaging/**'
       - 'tools/**'
       - 'tests/**'
+      - '*.md'
       - '.github/workflows/release-build.yml'
 permissions:
   contents: read
@@ -16,11 +17,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   qualify:
-    # A private copy of this workflow must never consume paid runner minutes.
-    if: github.repository == 'PurgeCityProjects/GitMonitor' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    # Stabilization validates without publishing; only the public repository runs.
+    if: github.repository == 'PurgeCityProjects/GitMonitor' && github.event.repository.private == false && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stabilization/clean-baseline')
     runs-on: windows-2025
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      required: ${{ steps.release.outputs.required }}
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,6 +46,12 @@ jobs:
           $version=(& python.exe -B -c "from git_monitor import __version__; print(__version__)").Trim()
           if($LASTEXITCODE -ne 0 -or $version -notmatch '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:(a|b|rc)[0-9]{1,4})?$'){throw 'Invalid source version'}
           $tag='v'+$version
+          if($env:GITHUB_REF -ne 'refs/heads/main'){
+            'required=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            ('tag='+$tag) | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            ('version='+$version) | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            return
+          }
           $headers=@{Authorization=('Bearer '+$env:GH_TOKEN);Accept='application/vnd.github+json'}
           $url=$env:GITHUB_API_URL+'/repos/'+$env:GITHUB_REPOSITORY+'/releases/tags/'+$tag
           try{
@@ -80,18 +91,54 @@ jobs:
           $files=@('GitMonitor-Setup.exe','GitMonitor-source.zip')
           $lines=@(foreach($name in $files){$hash=(Get-FileHash -LiteralPath (Join-Path dist $name) -Algorithm SHA256).Hash.ToLowerInvariant();$hash+'  '+$name})
           [IO.File]::WriteAllLines((Join-Path (Resolve-Path dist).Path 'SHA256SUMS.txt'),[string[]]$lines,[Text.UTF8Encoding]::new($false))
-          $source=[ordered]@{repository=$env:GITHUB_REPOSITORY;commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;python=(& $python -I -B -c 'import sys;print(sys.version)');status='unsigned';platform='windows-x64'}
+          $source=[ordered]@{repository=$env:GITHUB_REPOSITORY;commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;python=(& $python -I -B -c 'import sys;print(sys.version)');status='unsigned';platform='windows-x64';version='${{ steps.release.outputs.version }}'}
           [IO.File]::WriteAllText((Join-Path (Resolve-Path dist).Path 'BUILD.json'),($source|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
-      - name: Publish immutable qualified unsigned release
+      - name: Transfer exact qualified files
         if: steps.release.outputs.required == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualified-${{ github.sha }}
+          path: |
+            dist/GitMonitor-Setup.exe
+            dist/GitMonitor-source.zip
+            dist/SHA256SUMS.txt
+            dist/BUILD.json
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: qualify
+    if: github.ref == 'refs/heads/main' && needs.qualify.outputs.required == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # Do not check out or execute application source in this privileged job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qualified-${{ github.sha }}
+          path: dist
+      - name: Verify qualified bundle and publish
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_TAG: ${{ needs.qualify.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
         run: |
           $ErrorActionPreference='Stop'
-          $notes='Unsigned pre-signing release. Verify SHA256SUMS.txt before installing. This release contains the exact source archive and build provenance. Automatic execution of unsigned updates is disabled.'
+          if($env:RELEASE_VERSION -notmatch '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:(a|b|rc)[0-9]{1,4})?$' -or $env:RELEASE_TAG -cne ('v'+$env:RELEASE_VERSION)){throw 'Invalid release identity'}
+          $expected=@('BUILD.json','GitMonitor-Setup.exe','GitMonitor-source.zip','SHA256SUMS.txt')
+          $actual=@(Get-ChildItem -LiteralPath dist -Force)
+          if($actual.Count -ne $expected.Count -or @($actual | Where-Object {$_.PSIsContainer -or $_.Name -cnotin $expected}).Count -ne 0){throw 'Unexpected qualified bundle contents'}
+          $meta=Get-Content -LiteralPath 'dist\BUILD.json' -Raw | ConvertFrom-Json
+          if($meta.repository -cne $env:GITHUB_REPOSITORY -or $meta.commit -cne $env:GITHUB_SHA -or [string]$meta.run -cne $env:GITHUB_RUN_ID -or $meta.version -cne $env:RELEASE_VERSION -or $meta.status -cne 'unsigned' -or $meta.platform -cne 'windows-x64'){throw 'Build provenance mismatch'}
+          $lines=@(Get-Content -LiteralPath 'dist\SHA256SUMS.txt')
+          if($lines.Count -ne 2){throw 'Invalid checksum manifest'}
+          foreach($name in @('GitMonitor-Setup.exe','GitMonitor-source.zip')){
+            $digest=(Get-FileHash -LiteralPath (Join-Path dist $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if(@($lines | Where-Object {$_ -ceq ($digest+'  '+$name)}).Count -ne 1){throw ('Qualified asset checksum mismatch: '+$name)}
+          }
+          $notes='Unsigned alpha. Verify SHA256SUMS.txt before installing. Exact source archive and build metadata included. Checksums do not establish publisher identity or independent security certification.'
           $flags=@()
           if($env:RELEASE_VERSION -match '(a|b|rc)[0-9]+$'){$flags+= '--prerelease'}
           & gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title ('Git Monitor '+$env:RELEASE_VERSION) --notes $notes @flags 'dist/GitMonitor-Setup.exe' 'dist/GitMonitor-source.zip' 'dist/SHA256SUMS.txt' 'dist/BUILD.json'
