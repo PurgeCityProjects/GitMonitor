@@ -72,7 +72,12 @@ class Mobile(unittest.TestCase):
 
     def test_reject_broad_phone_key_folder_access(self):
         with tempfile.TemporaryDirectory() as d:
-            folder=Path(d)/"private"
+            parent=Path(d)/"parent"
+            parent.mkdir()
+            if m.os.name=="nt":
+                # A broader parent DACL must not leak into the new directory.
+                m.command([m.system_exe("icacls.exe"),parent,"/grant","*S-1-1-0:(OI)(CI)R"])
+            folder=parent/"private"
             m.private_folder(folder)
             m.verify_private_paths((folder,),(folder,))
             if m.os.name=="nt":

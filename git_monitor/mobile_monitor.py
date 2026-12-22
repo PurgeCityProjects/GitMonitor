@@ -133,22 +133,61 @@ def verify_private_paths(paths,protected=(),new=False):
                            "Windows ACL operation failed")
         raise RuntimeError("Phone key/trust permissions are not private ("+reason+"); access refused.") from None
 
+def create_private_windows_directory(path):
+    """Create a new directory with an exact protected DACL, atomically.
+
+    Editing an inherited/default ACL with icacls /grant:r replaces grants
+    only for the specified identities; unrelated explicit grants may survive.
+    CreateDirectoryW receives a complete security descriptor instead.
+    """
+    import csv
+    import ctypes
+    from ctypes import wintypes as W
+    raw=command([system_exe("whoami.exe"),"/user","/fo","csv","/nh"]).decode("utf-8",errors="replace")
+    sid=list(csv.reader(raw.splitlines()))[0][-1].strip()
+    if not re.fullmatch(r"S-1-[0-9-]+",sid):raise RuntimeError("Local owner identity unavailable.")
+    adv=ctypes.WinDLL("advapi32.dll",use_last_error=True,winmode=0x00000800)
+    kernel=ctypes.WinDLL("kernel32.dll",use_last_error=True,winmode=0x00000800)
+
+    class SecurityAttributes(ctypes.Structure):
+        _fields_=[("nLength",W.DWORD),("lpSecurityDescriptor",ctypes.c_void_p),("bInheritHandle",W.BOOL)]
+
+    convert=adv.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes=[W.LPCWSTR,W.DWORD,ctypes.POINTER(ctypes.c_void_p),ctypes.POINTER(W.ULONG)]
+    convert.restype=W.BOOL
+    create=kernel.CreateDirectoryW
+    create.argtypes=[W.LPCWSTR,ctypes.POINTER(SecurityAttributes)]
+    create.restype=W.BOOL
+    free=kernel.LocalFree
+    free.argtypes=[ctypes.c_void_p]
+    free.restype=ctypes.c_void_p
+    # Protected DACL: only the current user and SYSTEM receive inheritable
+    # full control. The owner is explicitly the user, even when elevated.
+    sddl="O:"+sid+"D:P(A;OICI;FA;;;"+sid+")(A;OICI;FA;;;SY)"
+    descriptor=ctypes.c_void_p()
+    if not convert(sddl,1,ctypes.byref(descriptor),None):
+        raise RuntimeError("Could not create private directory security descriptor.")
+    try:
+        attributes=SecurityAttributes(ctypes.sizeof(SecurityAttributes),descriptor,False)
+        if not create(str(path),ctypes.byref(attributes)):
+            raise RuntimeError("Could not create new private phone directory (Windows error "+str(ctypes.get_last_error())+").")
+    finally:
+        free(descriptor)
+
 def private_folder(path):
     if path.exists() or path.is_symlink():
         ordinary(path,True)
         verify_private_paths((path,),(path,))
         return
     ordinary(path.parent,True)
-    path.mkdir()
     if os.name=="nt":
-        import csv
-        raw=command([system_exe("whoami.exe"),"/user","/fo","csv","/nh"]).decode("utf-8",errors="replace")
-        sid=list(csv.reader(raw.splitlines()))[0][-1].strip()
-        if not re.fullmatch(r"S-1-[0-9-]+",sid):raise RuntimeError("Local owner identity unavailable.")
-        command([system_exe("icacls.exe"),path,"/inheritance:r","/grant:r",
-                 "*"+sid+":(OI)(CI)F","*S-1-5-18:(OI)(CI)F"])
-    else:os.chmod(path,0o700)
-    verify_private_paths((path,),(path,),new=True)
+        create_private_windows_directory(path)
+    else:
+        path.mkdir(mode=0o700)
+        os.chmod(path,0o700)
+    # No ownership repair or replacement of an existing ACL. Native creation
+    # either installed the requested descriptor or we refuse to use it.
+    verify_private_paths((path,),(path,))
 
 def prepare_new_trust_file(path):
     verify_private_paths((path,),new=True)
