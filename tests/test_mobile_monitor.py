@@ -37,6 +37,15 @@ class Mobile(unittest.TestCase):
         self.assertTrue(all(r["state"]=="UNKNOWN" and not r["url"] for r in feed.snapshot()["runners"]))
         feed.publish(None)
         self.assertIsNone(feed.snapshot()["age_seconds"])
+        self.assertTrue(feed.snapshot()["runners"])  # A transient error preserves unknown rows.
+        feed.clear()
+        reset=feed.snapshot()
+        self.assertFalse(reset["fresh"])
+        self.assertEqual(reset["runners"],[])
+        self.assertEqual(reset["completions"],[])
+        self.assertIsNone(reset["age_seconds"])
+        feed.publish(Snapshot(lights,(True,),0,100))
+        self.assertEqual(feed.snapshot()["completions"][0]["id"],3)
     def test_pwa_shell(self):
         assets=m.assets(Path(m.__file__).parent/"mobile_web")
         manifest=json.loads(assets["/manifest.webmanifest"][0])

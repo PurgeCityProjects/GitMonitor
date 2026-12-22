@@ -1,21 +1,31 @@
 # Release qualification
 
-Publish this standalone source directory to a fresh official repository; no ancestor repository, private history or workstation settings.
+The official standalone repository is https://github.com/PurgeCityProjects/GitMonitor. No private history, workstation configuration or credentials are part of its source.
 
-- [ ] Exact-source Windows offline test suite, runtime closure and initial privacy checks.
-- [ ] Code-quality/security review, installer path/ownership boundaries, executable lookup, bounded responses, timeout/cancel/reap, stale status and rollback regression tests.
-- [ ] Confirm rights to the included source and procedural artwork; review GPL-3.0-only license text and notices.
-- [ ] Install/repair/remove with normal Windows user, real GitHub access to at least two independent inventories, permission-denied and offline cases.
-- [ ] Interactive drag, topmost switch, focus behavior, taskbar identity, chimes and clean exit.
-- [ ] Qualified Windows package, documented unsigned status, setup and launcher metadata match, license/privacy notices included.
-- [ ] Public-repository-only GitHub-hosted build with exact revision, checksums and corresponding source archive.
-- [ ] Publish first qualifying public release with code signing and privacy policies; enable private vulnerability reporting.
-- [ ] Verify team roles, MFA and actual SignPath eligibility. Apply only after the unsigned public release exists. No signing claim before acceptance.
+## Verified public alpha baseline: v0.1.0a17
 
-No paid services, private history publication or modification of the existing installed monitor is authorized by this checklist.
+Evidence: [hosted Windows qualification and publication](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/50995698746), commit `14e61589b733d0c64d27e845d8153fca76163734`, December 22, 2026.
 
-- [ ] Optional phone access: private-LAN-only HTTPS, explicit opt-in, loopback TLS and trusted-phone revocation regression, no extra GitHub polling, actual phone installation/connectivity check before retiring any earlier companion.
+- [x] 61 automated behavioral tests; runtime closure and initial static privacy checks.
+- [x] Read-only endpoint, timeout, cancellation, stale status, permission rejection, HTTPS and phone-trust persistence/revocation regressions.
+- [x] Fresh install, same-version repair, upgrade/settings retention, rollback, path/ownership validation and uninstall with unrelated files preserved.
+- [x] Public repository hosted Windows build, exact source archive, checksums and build provenance.
+- [x] Unsigned alpha published with GPLv3 source, privacy and signing disclosures.
 
-- [ ] Restricted credential mode: confirm real fine-grained token with selected repositories, read-only Administration/Actions, denied or expired token, explicit account selection, secure credential storage, no fallback and no token forwarding on redirect.
-- [ ] Phone: verify pairing closed by default, expiry, cancellation, single use, rate limiting, persistence, revocation, and rejection of broadly accessible key/trust paths. Confirm a real phone pairing.
-- [ ] Review exact alpha source and build provenance; resolve substantiated release-blocking findings before distributing binaries. Enable free public-repository code scanning, secret scanning, push protection, dependency alerts and private vulnerability reporting. Independent human review is encouraged after source publication and before claiming an audited stable release; it is not a requirement to publish source for a clearly labeled alpha. Passing tests or static pattern checks alone are not an independent audit.
+These receipts apply to a17 only. Every changed runtime or installer must pass the public workflow before a newer version is published. Static checks and tests do not establish that software is vulnerability-free.
+
+## Outstanding trust and release-readiness work
+
+- [ ] Native Credential Manager integration and isolation; real selected-repository restricted-token access and denied/expired token behavior.
+- [ ] Normal non-elevated Windows installation, actual account access to two independent runner inventories, offline behavior, desktop controls and clean shutdown.
+- [ ] Real phone acceptance: CA installation, local HTTPS, pairing, restart, revocation and retirement; do not replace an existing trusted companion until acceptance.
+- [ ] Confirm free repository code scanning, secret scanning, push protection, dependency alerts where supported, and private vulnerability reporting.
+- [ ] Verify maintainer roles, MFA, protected release branch/review controls, and provenance requirements.
+- [ ] Apply to SignPath Foundation after a qualifying public release; confirm acceptance before claiming signing, sign both launcher and Setup, verify signatures and checksums.
+- [ ] Complete security-sensitive source review, resolve substantiated release-blocking findings, improve module readability and obtain independent human review before claiming an audited stable release.
+
+Independent human review is welcome after source publication. Public alpha status and unsigned binaries must remain transparent; code signing alone is not an audit. No paid services or private workstation changes are needed for this checklist.
+
+## For each new release
+
+Check the exact source revision, version, test outcomes, package integrity, source archive, checksum, release notes, documentation and signature status. Record newly completed acceptance evidence with its version and run link; leave unverified items unchecked. Never skip failing security checks simply to publish.

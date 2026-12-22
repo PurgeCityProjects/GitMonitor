@@ -10,6 +10,7 @@ function renderRows(data){
   const root=$("runners");root.replaceChildren();
   const rows=data&&Array.isArray(data.runners)?data.runners:[];
   if(rows.length)names=rows.map(r=>String(r.name));
+  else if(data&&data.age_seconds===null)names=[]; // Explicit desktop access reset.
   for(const name of names){
     const row=data&&data.fresh?rows.find(r=>r.name===name):null;
     const state=row&&states.has(row.state)?row.state:"UNKNOWN";

@@ -481,16 +481,32 @@ class MonitorWindow:
         else:
             self.dialog.window.lift()
 
-    def apply_settings(self, settings):
-        save(self.directory, settings)
-        self.settings = settings
-        self.on_top.set(settings.always_on_top)
+    def invalidate_access_snapshot(self, message=""):
+        """Discard data obtained under a previous credential or repository selection."""
         self.generation += 1
         self.snapshot = None
-        if self.mobile is not None:
-            self.mobile.publish(None)
-        self.error = ""
+        self.error = message
         self.next_poll = 0
+        if self.mobile is not None:
+            self.mobile.clear()
+        self.render()
+        self.schedule_tick(0)
+
+    def apply_settings(self, settings):
+        save(self.directory, settings)
+        previous = self.settings
+        self.settings = settings
+        self.on_top.set(settings.always_on_top)
+        if (previous.auth_mode, previous.cli_path, previous.repositories) != (
+                settings.auth_mode, settings.cli_path, settings.repositories):
+            self.invalidate_access_snapshot()
+        else:
+            self.generation += 1
+            self.snapshot = None
+            if self.mobile is not None:
+                self.mobile.publish(None)
+            self.error = ""
+            self.next_poll = 0
         self.root.attributes("-topmost", settings.always_on_top)
         native_topmost(self.root, settings.always_on_top)
         self.render()
@@ -532,7 +548,7 @@ class SettingsDialog:
         self.portable = portable_cli_path(app.directory)
         self.names = {name.casefold(): name for name in settings.repositories}
         self.selected = {name.casefold(): tk.BooleanVar(window, value=True) for name in settings.repositories}
-        self.status = tk.StringVar(window, value="Checking for GitHub CLI…")
+        self.status = tk.StringVar(window, value="Checking GitHub access…")
         self.search = tk.StringVar(window)
         self.manual = tk.StringVar(window)
         header = tk.Frame(window)
@@ -643,6 +659,8 @@ class SettingsDialog:
             return
         finally:
             token = None
+        if self.app.settings.auth_mode == "limited":
+            self.app.invalidate_access_snapshot("Restricted credential changed; refreshing access.")
         self.auth_mode = "limited"
         self.auth_label.configure(text=self.auth_description())
         self.request("discover")
@@ -659,6 +677,8 @@ class SettingsDialog:
         except (RuntimeError, OSError) as exc:
             theme.notice(self.window, "Credential not removed", str(exc))
             return
+        if self.app.settings.auth_mode == "limited":
+            self.app.invalidate_access_snapshot("Restricted credential removed. Open Setup to reconnect.")
         self.status.set("Restricted credential removed. Revoke the token in GitHub settings if you no longer need it.")
 
     def get_cli(self):
@@ -764,7 +784,9 @@ class SettingsDialog:
             self.request("auth")
             return
         if result.error:
-            self.status.set("Could not load repositories. Sign in or check your connection and repository access. " + result.error)
+            self.status.set(("Choose Restricted token to connect, or explicitly choose CLI sign-in. "
+                             if self.auth_mode == "limited" else
+                             "Could not load repositories. Check sign-in and access. ") + result.error)
             return
         self.status.set("Connected to GitHub. Select the repositories you want to monitor. "
                         "Restricted tokens require explicit access to each selected repository.")

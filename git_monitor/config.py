@@ -26,7 +26,7 @@ class Settings:
     cli_path: str = ""
     mobile_enabled: bool = False
     sound_mode: str = "ledger"
-    auth_mode: str = "cli"
+    auth_mode: str = "limited"
 
     @classmethod
     def parse(cls, data):
@@ -71,6 +71,8 @@ class Settings:
         sound_mode = data.get("sound_mode", "ledger")
         if not isinstance(sound_mode, str) or sound_mode not in ("ledger", "pew", "system"):
             raise ValueError("Choose a valid completion sound.")
+        # Files written before restricted authentication existed used CLI.
+        # Only a genuinely new installation (load with no file) defaults to limited.
         auth_mode = data.get("auth_mode", "cli")
         if auth_mode not in ("cli", "limited"):
             raise ValueError("Choose a valid GitHub authentication mode.")

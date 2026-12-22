@@ -194,15 +194,49 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(self.collector.collect().lights[0].state, "UNKNOWN")
 
 class ApiTests(unittest.TestCase):
-    def test_restricted_mode_is_explicit_and_preserves_old_settings(self):
+    def test_new_install_defaults_to_restricted_and_preserves_old_settings(self):
         from git_monitor.windows import limited_token_valid
         self.assertEqual(Settings.parse({}).auth_mode, "cli")
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d)
+            self.assertEqual(load(directory).auth_mode, "limited")
+            (directory / "settings.json").write_text(json.dumps({"repositories": [A]}), encoding="utf-8")
+            self.assertEqual(load(directory).auth_mode, "cli")
+            for mode in ("cli", "limited"):
+                save(directory, Settings.parse({"auth_mode": mode, "repositories": [A]}))
+                self.assertEqual(load(directory).auth_mode, mode)
         self.assertEqual(Settings.parse(Settings.parse({"auth_mode": "limited"}).mapping()).auth_mode, "limited")
         with self.assertRaises(ValueError):
             Settings.parse({"auth_mode": "automatic"})
         self.assertFalse(limited_token_valid("ghp_" + "A" * 40))
         self.assertTrue(limited_token_valid("github_pat_" + "A" * 80))
         self.assertNotIn("token", Settings().mapping())
+
+    @unittest.skipUnless(os.name == "nt", "Windows Credential Manager integration")
+    def test_native_credential_manager_roundtrip_and_isolation(self):
+        from git_monitor.windows import store_limited_token, read_limited_token, forget_limited_token
+        import secrets
+        # Synthetic token, generated at runtime; no real GitHub access.
+        token = "github_pat_" + secrets.token_hex(32)
+        with tempfile.TemporaryDirectory(prefix="gm-credential-") as d:
+            directory = Path(d) / "first"
+            other = Path(d) / "second"
+            directory.mkdir()
+            other.mkdir()
+            try:
+                self.assertIsNone(read_limited_token(directory))
+                store_limited_token(directory, token)
+                self.assertEqual(read_limited_token(directory), token)
+                self.assertIsNone(read_limited_token(other))
+                self.assertFalse(list(directory.iterdir()))
+                replacement = "github_pat_" + secrets.token_hex(32)
+                store_limited_token(directory, replacement)
+                self.assertEqual(read_limited_token(directory), replacement)
+                forget_limited_token(directory)
+                self.assertIsNone(read_limited_token(directory))
+                forget_limited_token(directory)
+            finally:
+                forget_limited_token(directory)
 
     def test_restricted_api_allowlist_no_redirect_or_cli_fallback(self):
         from git_monitor.github import NoCredentialRedirect
@@ -458,6 +492,29 @@ class UiStatusTests(unittest.TestCase):
             self.assertEqual(label.cget("text"), full)
         finally:
             root.destroy()
+
+    def test_credential_change_clears_desktop_and_phone_and_invalidates_generation(self):
+        model = SimpleNamespace(generation=4, snapshot=object(), error="", next_poll=123,
+                                mobile=Mock(), render=Mock(), schedule_tick=Mock())
+        MonitorWindow.invalidate_access_snapshot(model, "Credential removed")
+        self.assertEqual(model.generation, 5)
+        self.assertIsNone(model.snapshot)
+        self.assertEqual(model.error, "Credential removed")
+        self.assertEqual(model.next_poll, 0)
+        model.mobile.clear.assert_called_once()
+        model.render.assert_called_once()
+        model.schedule_tick.assert_called_once_with(0)
+
+    def test_forgetting_active_token_invalidates_access_without_switching_mode(self):
+        from git_monitor.ui import SettingsDialog
+        app = SimpleNamespace(pending=False, settings=Settings(), directory=Path("."),
+                              invalidate_access_snapshot=Mock())
+        dialog = SimpleNamespace(app=app, window=Mock(), status=Mock())
+        with patch("tkinter.messagebox.askyesno", return_value=True), patch("git_monitor.ui.forget_limited_token") as forget:
+            SettingsDialog.remove_limited_token(dialog)
+        forget.assert_called_once_with(app.directory)
+        app.invalidate_access_snapshot.assert_called_once()
+        self.assertEqual(app.settings.auth_mode, "limited")
 
     def test_failed_refresh_invalidates_old_status_immediately(self):
         model = SimpleNamespace(error="", snapshot=SimpleNamespace(captured_at=time.monotonic()),

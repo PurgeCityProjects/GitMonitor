@@ -1,6 +1,6 @@
 # Code signing policy
 
-Status: **unsigned pre-release; SignPath Foundation application planned, not accepted yet.** No certificate or Foundation endorsement is claimed. The first qualifying public release may be unsigned and must be clearly identified as such. Verify SHA-256 checksums and source provenance before running any release.
+Status: **public unsigned alpha; SignPath Foundation application planned, not accepted yet.** No certificate or Foundation endorsement is claimed. The first qualified public alpha, v0.1.0a17, is unsigned. Unsigned releases are clearly identified; users may decline to install them. Verify SHA-256 checksums and source provenance before running any release.
 
 Official release builds are intended to run only on standard GitHub-hosted Windows runners in the public PurgeCityProjects/GitMonitor repository. The build uses pinned action revisions, builds our own binaries from source, runs tests, and publishes the exact versioned artifacts. Once signing is approved, replace unsigned publication with the signed release and its corresponding checksums. The project does not redistribute or sign third-party Python or GitHub CLI executables.
 

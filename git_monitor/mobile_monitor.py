@@ -253,6 +253,13 @@ class Feed:
                 if type(success) is bool:
                     self.seq+=1
                     self.events.append({"id":self.seq,"at":self.wall(),"outcome":"success" if success else "failure"})
+    def clear(self):
+        """Erase prior-account runner names, job data and completion history."""
+        with self.lock:
+            self.rows=[]
+            self.observed=None
+            self.events.clear()
+
     def snapshot(self):
         with self.lock:
             age=None if self.observed is None else max(0,self.clock()-self.observed)
@@ -474,6 +481,10 @@ class Companion:
     def publish(self,result):
         try:self.feed.publish(result)
         except Exception:self.feed.publish(None)
+
+    def clear(self):
+        self.feed.clear()
+
     def close(self):
         self.stop.set()
         if self.server:self.server.cancel_pairing()
