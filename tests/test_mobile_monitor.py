@@ -1,0 +1,138 @@
+"""Offline PWA contracts; only synthetic feed, in-memory auth and loopback TLS."""
+import datetime as dt
+import hashlib
+import ipaddress
+import json
+from pathlib import Path
+import ssl
+import tempfile
+import threading
+import time
+import unittest
+from types import SimpleNamespace
+from git_monitor import mobile_monitor as m
+from git_monitor.monitor import Runner, Light, Assignment, Snapshot
+
+class Mobile(unittest.TestCase):
+    def test_lan_scope(self):
+        self.assertEqual(m.select_lan([{"ip":"192.168.1.8","prefix":24}]),("192.168.1.8","192.168.1.0/24"))
+        for rows in ([],[{"ip":"8.8.8.8","prefix":24}],[{"ip":"192.168.1.8","prefix":24},{"ip":"10.0.0.2","prefix":24}]):
+            with self.assertRaises(RuntimeError):m.select_lan(rows)
+    def test_snapshot_exact_job_and_stale(self):
+        clock=[100]
+        feed=m.Feed(lambda:clock[0],lambda:1000)
+        runner=Runner(1,"builder","BUSY",("example/project",))
+        job=Assignment("example/project",7,6,1,"builder","[APP:BUILD] Compile","Build",900)
+        lights=(Light(runner,"Builder","BUSY",job),Light(Runner(2,"test","IDLE",()),"Test","IDLE",None))
+        feed.publish(Snapshot(lights,(True,False),0,100))
+        data=feed.snapshot()
+        self.assertEqual([r["name"] for r in data["runners"]],["Builder","Test"])
+        self.assertEqual(data["runners"][0]["url"],job.url)
+        self.assertEqual(data["runners"][0]["tag"],"APP:BUILD")
+        self.assertEqual(data["runners"][0]["started_at"],900)
+        self.assertEqual(data["runners"][1]["url"],"")
+        self.assertEqual([x["outcome"] for x in data["completions"]],["success","failure"])
+        clock[0]=161
+        self.assertFalse(feed.snapshot()["fresh"])
+        self.assertTrue(all(r["state"]=="UNKNOWN" and not r["url"] for r in feed.snapshot()["runners"]))
+        feed.publish(None)
+        self.assertIsNone(feed.snapshot()["age_seconds"])
+    def test_pwa_shell(self):
+        assets=m.assets(Path(m.__file__).parent/"mobile_web")
+        manifest=json.loads(assets["/manifest.webmanifest"][0])
+        self.assertEqual(manifest["display"],"standalone")
+        for size in (192,512):
+            icon=assets["/icon-"+str(size)+".png"][0]
+            self.assertEqual(icon[:8],b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(int.from_bytes(icon[16:20],"big"),size)
+        self.assertNotIn(b"/api/",assets["/sw.js"][0])
+        self.assertNotIn(b"innerHTML",assets["/app.js"][0])
+    def test_pair_rate_limit_and_one_use_code(self):
+        s=m.LocalServer.__new__(m.LocalServer)
+        from collections import deque
+        from unittest.mock import patch
+        s.attempts=deque();s.attempt_lock=threading.Lock();s.code=None;s.pair_deadline=0
+        with tempfile.TemporaryDirectory() as d:
+            s.trust=m.PhoneTrust(Path(d))
+            self.assertEqual(s.pair("123456abcdef"),(401,None))
+            code=s.begin_pairing()
+            for _ in range(8):self.assertEqual(s.pair("bad"),(401,None))
+            self.assertEqual(s.pair(code),(429,None))
+            code=s.begin_pairing()
+            with patch("git_monitor.mobile_monitor.time.monotonic",return_value=s.pair_deadline):
+                self.assertEqual(s.pair(code),(401,None))
+            code=s.begin_pairing()
+            s.cancel_pairing()
+            self.assertEqual(s.pair(code),(401,None))
+            code=s.begin_pairing()
+            status,token=s.pair(code)
+            self.assertEqual(status,200);self.assertTrue(s.trust.authorized(token))
+            self.assertEqual(s.pairing_state(),("",True))
+            self.assertEqual(s.pair(code),(401,None))
+
+    def test_reject_broad_phone_key_folder_access(self):
+        from unittest.mock import patch, Mock
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)/"private"
+            m.private_folder(folder)
+            m.verify_private_paths((folder,),(folder,))
+            if m.os.name=="nt":
+                import subprocess
+                with patch("git_monitor.mobile_monitor.subprocess.run",
+                           side_effect=subprocess.CalledProcessError(1,"acl")):
+                    with self.assertRaises(RuntimeError):
+                        m.verify_private_paths((folder,),(folder,))
+            else:
+                folder.chmod(0o755)
+                with self.assertRaises(RuntimeError):
+                    m.verify_private_paths((folder,),(folder,))
+
+    def test_transport_uses_read_only_fixed_routes(self):
+        import ast
+        tree=ast.parse(Path(m.__file__).read_bytes())
+        handler=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=="Handler")
+        self.assertEqual({n.name for n in handler.body if isinstance(n,ast.FunctionDef) and n.name.startswith("do_")},
+                         {"do_GET","do_POST","do_PUT","do_DELETE","do_OPTIONS"})
+        self.assertNotIn("gh_api",Path(m.__file__).read_text("utf-8"))
+    def test_windows_cng_tls_and_authenticated_read(self):
+        import http.client
+        self.assertEqual(m.os.name,"nt","Windows native TLS must be qualified on the installed workstation")
+        with tempfile.TemporaryDirectory(prefix="gm-tls-") as d:
+            folder=Path(d)/"tls";context,ca=m.certificate(folder,"127.0.0.1")
+            self.assertEqual({p.name for p in ca.parent.iterdir()},{"phone-ca.cer","chain.pem","server-key.pem"})
+            _,same=m.certificate(folder,"127.0.0.1")
+            self.assertEqual(same,ca)
+            client_context=ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
+            trust_dir=Path(d)/"trust";trust_dir.mkdir();s=m.LocalServer("127.0.0.1",0,"127.0.0.0/8",context,m.Feed(),m.assets(Path(m.__file__).parent/"mobile_web"),m.PhoneTrust(trust_dir))
+            port=s.server_address[1];s.host="127.0.0.1:"+str(port)
+            worker=threading.Thread(target=s.serve_forever,daemon=True);worker.start()
+            def call(method,path,body=None,headers=None):
+                conn=http.client.HTTPSConnection("127.0.0.1",port,context=client_context,timeout=5)
+                try:
+                    conn.request(method,path,body=body,headers=headers or {})
+                    r=conn.getresponse();return r.status,r.getheader("Set-Cookie"),r.read()
+                finally:conn.close()
+            try:
+                untrusted=http.client.HTTPSConnection("127.0.0.1",port,context=ssl.create_default_context(),timeout=5)
+                try:
+                    with self.assertRaises(ssl.SSLCertVerificationError):untrusted.request("GET","/")
+                finally:untrusted.close()
+                wrong=ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca.read_bytes()))
+                import socket
+                with socket.create_connection(("127.0.0.1",port),timeout=5) as raw:
+                    with self.assertRaises(ssl.SSLCertVerificationError):
+                        with wrong.wrap_socket(raw,server_hostname="127.0.0.2"):pass
+                self.assertEqual(call("GET","/api/status")[0],401)
+                self.assertEqual(call("GET","/")[0],200)
+                self.assertEqual(call("POST","/api/pair",b'{"code":"123456abcdef"}',{"Content-Type":"application/json","Origin":"https://wrong.invalid"})[0],403)
+                self.assertEqual(call("POST","/api/pair",b'{"code":"123456abcdef"}',{"Content-Type":"application/json","Origin":"https://"+s.host})[0],401)
+                active=s.begin_pairing()
+                code,cookie,_=call("POST","/api/pair",json.dumps({"code":active}),{"Content-Type":"application/json","Origin":"https://"+s.host})
+                self.assertEqual(code,200);self.assertIn("Secure; HttpOnly; SameSite=Strict",cookie)
+                self.assertEqual(call("GET","/api/status",headers={"Cookie":cookie.split(";")[0]})[0],200)
+                self.assertEqual(call("PUT","/api/status")[0],405)
+                self.assertEqual(call("GET","/../server-key.pem")[0],404)
+                self.assertEqual(call("GET","/api/status",headers={"Host":"wrong.invalid","Cookie":cookie.split(";")[0]})[0],403)
+                print("GM_TLS_LOOPBACK=PASS;CNG;TRUSTED_CHAIN;WRONG_HOST_AND_UNTRUSTED_REJECTED;PAIRING;READ_ONLY")
+            finally:s.shutdown();s.server_close();worker.join(2)
+if __name__=="__main__":unittest.main()
