@@ -40,59 +40,109 @@ def ordinary(path: Path, directory: bool = False) -> Path:
         raise RuntimeError("Invalid mobile path.")
     return path
 
-def verify_private_paths(paths,protected=(),new=False):
-    # Only pass new=True for files/directories just created by this process.
-    # An elevated Windows token may default ownership to Administrators;
-    # do not accept that group on existing private data.
-    for path in paths:ordinary(path,path.is_dir())
-    if os.name!="nt":
+# Paths arrive in child-only JSON environment data, not interpolated source.
+# The same ACL predicate runs before and after any allowed ownership change.
+_WINDOWS_ACL_CHECK = r"""
+$ErrorActionPreference = 'Stop'
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$items = ConvertFrom-Json -InputObject $env:GM_ACL_ITEMS
+
+function Assert-PrivateAccess($acl, $protected) {
+    if ($protected -and -not $acl.AreAccessRulesProtected) {
+        Write-Output 'INHERITED_ACL'
+        throw 'Inherited directory ACL'
+    }
+    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    $mine = $false
+    foreach ($rule in $rules) {
+        if ($rule.AccessControlType -ne 'Allow') { continue }
+        $sid = $rule.IdentityReference.Value
+        if ($sid -notin @($me, 'S-1-5-18')) {
+            Write-Output 'UNEXPECTED_GRANT'
+            throw 'Unexpected access grant'
+        }
+        if ($sid -eq $me) { $mine = $true }
+    }
+    if (-not $mine) {
+        Write-Output 'OWNER_ACCESS_MISSING'
+        throw 'Owner access missing'
+    }
+}
+
+foreach ($item in $items) {
+    $acl = Get-Acl -LiteralPath $item.path
+    Assert-PrivateAccess $acl $item.protected
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $me) {
+        if (-not $item.new) {
+            Write-Output 'OWNER_MISMATCH'
+            throw 'Owner mismatch'
+        }
+        # Only newly created files may normalize their default owner.
+        $acl.SetOwner([Security.Principal.SecurityIdentifier]::new($me))
+        Set-Acl -LiteralPath $item.path -AclObject $acl
+        $acl = Get-Acl -LiteralPath $item.path
+        if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $me) {
+            Write-Output 'OWNER_MISMATCH'
+            throw 'Owner mismatch'
+        }
+        Assert-PrivateAccess $acl $item.protected
+    }
+}
+Write-Output 'PRIVATE_ACL_OK'
+"""
+
+_ACL_FAILURES = {
+    b"OWNER_MISMATCH": "owner mismatch",
+    b"INHERITED_ACL": "inherited directory ACL",
+    b"UNEXPECTED_GRANT": "unexpected access grant",
+    b"OWNER_ACCESS_MISSING": "owner access missing",
+}
+
+
+def verify_private_paths(paths, protected=(), new=False):
+    """Require current-user ownership and private access.
+
+    Only pass new=True for paths just created by this process. Existing
+    directories and files are never silently re-owned or granted access.
+    """
+    paths = tuple(paths)
+    for path in paths:
+        ordinary(path, path.is_dir())
+    if os.name != "nt":
         for path in paths:
-            st=path.stat()
-            if st.st_uid!=os.getuid() or st.st_mode&0o077:
+            stat = path.stat()
+            if stat.st_uid != os.getuid() or stat.st_mode & 0o077:
                 raise RuntimeError("Phone key/trust permissions are not private.")
         return
-    # Resolve security identifiers rather than localized account names. Check
-    # effective allow ACEs, ownership and the protected directory boundary.
-    # Literal paths are passed in child-only environment data, never code.
-    script=(
-        "$ErrorActionPreference='Stop';"
-        "$me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;"
-        "$items=ConvertFrom-Json -InputObject $env:GM_ACL_ITEMS;"
-        "foreach($item in $items){"
-        "$acl=Get-Acl -LiteralPath $item.path;"
-        "if($item.protected -and -not $acl.AreAccessRulesProtected){Write-Output 'INHERITED_ACL';throw 'Inherited directory ACL'};"
-        "$rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]));"
-        "$mine=$false;foreach($rule in $rules){"
-        "if($rule.AccessControlType -eq 'Allow'){"
-        "$sid=$rule.IdentityReference.Value;"
-        "if($sid -notin @($me,'S-1-5-18')){Write-Output 'UNEXPECTED_GRANT';throw 'Unexpected access grant'};"
-        "if($sid -eq $me){$mine=$true}"
-        "}};if(-not $mine){Write-Output 'OWNER_ACCESS_MISSING';throw 'Owner access missing'};"
-        "if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $me){"
-        "if(-not $item.new){Write-Output 'OWNER_MISMATCH';throw 'Owner mismatch'};"
-        "$acl.SetOwner([Security.Principal.SecurityIdentifier]::new($me));"
-        "Set-Acl -LiteralPath $item.path -AclObject $acl;"
-        "$acl=Get-Acl -LiteralPath $item.path;"
-        "if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $me){Write-Output 'OWNER_MISMATCH';throw 'Owner mismatch'};"
-        "if($item.protected -and -not $acl.AreAccessRulesProtected){Write-Output 'INHERITED_ACL';throw 'Inherited directory ACL'};"
-        "$rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]));"
-        "foreach($rule in $rules){if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @($me,'S-1-5-18')){Write-Output 'UNEXPECTED_GRANT';throw 'Unexpected access grant'}}"
-        "}};Write-Output 'PRIVATE_ACL_OK'"
-    )
-    env=dict(os.environ,GM_ACL_ITEMS=json.dumps([{"path":str(path),"protected":path in protected,"new":new} for path in paths]))
-    ps=system_exe("WindowsPowerShell")/"v1.0"/"powershell.exe"
+
+    items = [
+        {"path": str(path), "protected": path in protected, "new": new}
+        for path in paths
+    ]
+    env = dict(os.environ, GM_ACL_ITEMS=json.dumps(items))
+    ps = system_exe("WindowsPowerShell") / "v1.0" / "powershell.exe"
     try:
-        result=subprocess.run([str(ps),"-NoProfile","-NonInteractive","-Command",script],
-            env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-            check=True,timeout=15,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-        if result.stdout.strip()!=b"PRIVATE_ACL_OK":raise RuntimeError("Phone ACL verification failed.")
-    except (OSError,subprocess.SubprocessError) as exc:
-        # Retain only a fixed reason code, never paths, SIDs or child diagnostics.
-        reasons={b"OWNER_MISMATCH":"owner mismatch",b"INHERITED_ACL":"inherited directory ACL",
-                 b"UNEXPECTED_GRANT":"unexpected access grant",b"OWNER_ACCESS_MISSING":"owner access missing"}
-        reason=reasons.get(getattr(exc,"stdout",b"").strip() if isinstance(getattr(exc,"stdout",None),bytes) else b"",
-                           "Windows ACL operation failed")
-        raise RuntimeError("Phone key/trust permissions are not private ("+reason+"); access refused.") from None
+        result = subprocess.run(
+            [str(ps), "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_ACL_CHECK],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if result.stdout.strip() != b"PRIVATE_ACL_OK":
+            raise RuntimeError("Phone ACL verification failed.")
+    except (OSError, subprocess.SubprocessError) as exc:
+        # Only allow fixed diagnostic codes, not paths, SIDs or child output.
+        output = getattr(exc, "stdout", None)
+        code = output.strip() if isinstance(output, bytes) else b""
+        reason = _ACL_FAILURES.get(code, "Windows ACL operation failed")
+        raise RuntimeError(
+            "Phone key/trust permissions are not private (" + reason + "); access refused."
+        ) from None
+
 
 def create_private_windows_directory(path):
     """Create a new directory with an exact protected DACL, atomically.

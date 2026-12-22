@@ -40,6 +40,29 @@ class TrustTests(unittest.TestCase):
             for obj in ({}, {"schema":1,"digest":"invalid"}, {"schema":True,"digest":None}, {"schema":1,"digest":None,"token":"unexpected"}):
                 p.write_text(json.dumps(obj),encoding="utf-8")
                 with self.assertRaises(RuntimeError):PhoneTrust(Path(d))
+    def test_oversized_or_non_utf8_record_fails_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            record = Path(d) / "phone-trust-v1.json"
+            for raw in (b" " * 1025, bytes([255, 254, 253])):
+                record.write_bytes(raw)
+                with self.assertRaisesRegex(RuntimeError, "Invalid phone trust record"):
+                    PhoneTrust(Path(d))
+
+    def test_temporary_name_collision_preserves_unowned_file(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trust = PhoneTrust(root)
+            token = trust.pair()
+            unrelated = root / (".phone-trust-" + "1" * 32 + ".tmp")
+            unrelated.write_bytes(b"unrelated")
+            with patch("git_monitor.mobile_trust.secrets.token_hex", return_value="1" * 32):
+                with self.assertRaises(FileExistsError):
+                    trust.pair()
+            self.assertEqual(unrelated.read_bytes(), b"unrelated")
+            self.assertTrue(trust.authorized(token))
+            self.assertTrue(PhoneTrust(root).authorized(token))
+
     def test_failed_write_keeps_current_phone(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as d:

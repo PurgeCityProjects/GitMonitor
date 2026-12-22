@@ -24,7 +24,7 @@ import time
 import zlib
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from .mobile_trust import PhoneTrust, COOKIE_MAX_AGE
+from .mobile_trust import PhoneTrust, COOKIE_MAX_AGE, TRUST_FILENAME
 from .mobile_storage import (
     command, system_exe, ordinary, private_folder, verify_private_paths,
     prepare_new_trust_file,
@@ -71,7 +71,7 @@ def lan():
 
 def open_phone_trust(folder):
     private_folder(folder)
-    record=folder/"phone-trust-v1.json"
+    record = folder / TRUST_FILENAME
     if record.exists() or record.is_symlink():verify_private_paths((record,))
     return PhoneTrust(folder,prepare=prepare_new_trust_file)
 

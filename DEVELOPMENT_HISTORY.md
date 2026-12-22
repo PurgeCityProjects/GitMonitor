@@ -25,6 +25,11 @@ the a18 unsigned installer SHA-256 was
 `3f5accad35c01749288a2fee82e5496ff22252ff78966d22b83845bce7ade6b9`.
 These are historical build identifiers, not recommendations to install old versions.
 
+## First clean-baseline qualification
+
+- [Stabilization build 51000021987](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51000021987), source `572f9913e4550a2503ac3b2ec8b09df03de8dedb`: 65/65 tests. Shared private-storage module, exact Windows ACL checks, loopback TLS, persistent phone revocation and synthetic a18-layout upgrade/collision checks passed. No public installer was created.
+- The next source pass makes the ACL verification and trust-record lifecycle readable, removes repeated ACL logic, bounds trust-file reads and protects unrelated files when exclusive temporary-file creation fails. These changes require qualification before the baseline is promoted.
+
 ## Stabilization and evidence policy
 
 - Qualify further changes on a dedicated source branch without publishing
