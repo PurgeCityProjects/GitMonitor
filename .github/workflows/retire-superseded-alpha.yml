@@ -1,0 +1,64 @@
+name: Retire superseded alpha downloads
+on:
+  push:
+    branches: [maintenance/retire-a17-a18]
+    paths:
+      - '.github/workflows/retire-superseded-alpha.yml'
+permissions:
+  contents: read
+concurrency:
+  group: retire-a17-a18
+  cancel-in-progress: false
+jobs:
+  retire:
+    if: github.repository == 'PurgeCityProjects/GitMonitor' && github.event.repository.private == false && github.ref == 'refs/heads/maintenance/retire-a17-a18'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Verify replacement and retire only explicitly superseded releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/PurgeCityProjects/GitMonitor"
+          baseline="28311a4bc5fdc5bbda1d77dd690919c54efb8c86"
+          test "$(gh api "$repo/branches/main" --jq '.commit.sha')" = "$baseline"
+          test "$(gh api "$repo/branches/archive/pre-clean-development" --jq '.commit.sha')" = "b642a15fa318498ec9b3bc8a61c99b787a6883d5"
+          verify_tag() {
+            gh api "$repo/git/ref/tags/$1" | jq -e --arg sha "$2" '.object.type == "commit" and .object.sha == $sha' >/dev/null
+          }
+          verify_tag v0.1.0a17 14e61589b733d0c64d27e845d8153fca76163734
+          verify_tag v0.1.0a18 73795a92b9410c89361de6e0095de30327e69a31
+          verify_tag v0.1.0a19 "$baseline"
+          releases="$(gh api "$repo/releases?per_page=100")"
+          # Refuse an unexpected release inventory or a replacement whose identity changed.
+          jq -e --arg baseline "$baseline" '
+            all(.[]; .id == 492468667 or .id == 492401362 or .id == 492385090)
+            and ([.[] | select(.id == 492468667 and .tag_name == "v0.1.0a19" and .draft == false and .prerelease == true and .target_commitish == $baseline)
+              | select((.assets | length) == 4)
+              | select(all(.assets[]; .state == "uploaded"))
+              | select((.assets | map({key: .name, value: .digest}) | from_entries) == {
+                  "BUILD.json": "sha256:18922e0fcfb5bc516194eaf67a28d1d8ddbf8821d001e1c0c0f1d798d8d74638",
+                  "GitMonitor-Setup.exe": "sha256:05f15ae7523dda1b0ba3ece47048fd3e5993a9236be3c3ea44603312414af3d7",
+                  "GitMonitor-source.zip": "sha256:729e80ec32284df7f92472bb9dc16fad2908ed09c6dd3c4accce5ea53f50f2c3",
+                  "SHA256SUMS.txt": "sha256:ae34b6aa7a86ef0dd85964a357223847e2caf51c8f9cffae183c326cab329e6f"
+              })] | length == 1)
+            and all(.[] | select(.id == 492401362); .tag_name == "v0.1.0a18" and .target_commitish == "73795a92b9410c89361de6e0095de30327e69a31" and .prerelease == true and .draft == false)
+            and all(.[] | select(.id == 492385090); .tag_name == "v0.1.0a17" and .target_commitish == "14e61589b733d0c64d27e845d8153fca76163734" and .prerelease == true and .draft == false)
+          ' <<< "$releases" >/dev/null
+          echo "REPLACEMENT_A19_VERIFIED|release=492468667|four_exact_assets|historical_tags_preserved"
+          # Delete only the two explicitly retired release records, not their tags.
+          for id in 492385090 492401362; do
+            if jq -e --argjson id "$id" 'any(.[]; .id == $id)' <<< "$releases" >/dev/null; then
+              gh api --method DELETE "$repo/releases/$id" --silent
+              echo "SUPERSEDED_RELEASE_REMOVED|$id"
+            fi
+          done
+          gh api "$repo/releases?per_page=100" | jq -e 'length == 1 and .[0].id == 492468667 and .[0].tag_name == "v0.1.0a19"' >/dev/null
+          verify_tag v0.1.0a17 14e61589b733d0c64d27e845d8153fca76163734
+          verify_tag v0.1.0a18 73795a92b9410c89361de6e0095de30327e69a31
+          verify_tag v0.1.0a19 "$baseline"
+          echo "GIT_MONITOR_ALPHA_RETIREMENT_PASS|a19_only|no_rebuild|all_tags_preserved"
