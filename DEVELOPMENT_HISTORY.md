@@ -52,3 +52,9 @@ included in this development record.
 ## Release authority separation
 
 The unified Windows qualification workflow builds with read-only repository permission. The separate publication job receives only the four qualified artifacts, verifies their identities and checksums, and has write permission only on main. It neither checks out source nor executes the installer. Stabilization runs retain a short-lived qualification artifact without creating a release. This is defense in depth, not a signature or protection against a compromised maintainer.
+
+## Qualification and automated security analysis
+
+- [Unified Windows workflow 51001494934](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51001494934), source `cefc87d2005c8136a648163f4267792845102653`: 67/67 behavioral tests, installer checks, and successful four-file artifact handoff. The publication job was skipped on stabilization as designed. Its main-branch execution is still unverified.
+- [Initial CodeQL analysis 51002299765](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51002299765), source `fadac5d42bddd30bdcd1b8a68828317b52c2bfac`: all four language jobs completed successfully. The initial summary reported zero findings for C#, JavaScript/TypeScript, and Actions; Python had one unscored result, not yet classified. No scored findings were reported. The summary has been strengthened to resolve SARIF metadata across tool components and report rule IDs without publishing source locations. Review the Python result before baseline promotion.
+- Dependabot configuration groups weekly GitHub Actions updates. Repository setting activation, branch protection, secret scanning, private vulnerability reporting and signing remain separate tasks. Automated scans are not an independent human audit.

@@ -66,28 +66,72 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
+          import math
           import os
+          import re
+          from collections import Counter
           from pathlib import Path
+
+          def resolve_rule(run, result):
+              # SARIF can keep rule metadata in tool extensions rather than
+              # the driver. A rule index refers to its own tool component.
+              tool = run.get("tool", {})
+              driver = tool.get("driver", {})
+              extensions = tool.get("extensions", [])
+              reference = result.get("rule", {})
+              component = reference.get("toolComponent", {})
+              index = component.get("index")
+              selected = driver
+              if isinstance(index, int) and 0 <= index < len(extensions):
+                  selected = extensions[index]
+              elif component.get("name"):
+                  selected = next((c for c in [driver, *extensions]
+                                   if c.get("name") == component["name"]), {})
+              identifier = reference.get("id") or result.get("ruleId")
+              rules = selected.get("rules", [])
+              rule_index = reference.get("index", result.get("ruleIndex"))
+              if isinstance(rule_index, int) and 0 <= rule_index < len(rules):
+                  rule = rules[rule_index]
+                  if not identifier or rule.get("id") == identifier:
+                      return rule
+              matches = [rule for item in [driver, *extensions]
+                         for rule in item.get("rules", [])
+                         if identifier and rule.get("id") == identifier]
+              return matches[0] if len(matches) == 1 else {}
 
           files = sorted(Path(os.environ["SARIF_DIR"]).glob("*.sarif"))
           if not files:
               raise SystemExit("Expected CodeQL SARIF results")
-          counts = {}
+          counts, rule_counts, other_kinds = Counter(), Counter(), Counter()
           for path in files:
               report = json.loads(path.read_text(encoding="utf-8-sig"))
               for run in report.get("runs", []):
-                  rules = {rule["id"]: rule for rule in run.get("tool", {}).get("driver", {}).get("rules", [])}
                   for result in run.get("results", []):
-                      if result.get("kind", "fail") != "fail":
+                      kind = result.get("kind", "fail")
+                      if kind not in ("fail", "review", "open"):
+                          other_kinds[kind] += 1
                           continue
-                      severity = rules.get(result.get("ruleId"), {}).get("properties", {}).get("security-severity")
+                      rule = resolve_rule(run, result)
+                      props = rule.get("properties", {})
+                      tags = props.get("tags", [])
                       try:
-                          score = float(severity)
+                          score = float(props.get("security-severity"))
+                          if not math.isfinite(score) or not 0 <= score <= 10:
+                              raise ValueError("Invalid security score")
                       except (TypeError, ValueError):
-                          category = "unscored"
+                          category = ("security-unscored" if "security" in tags else
+                                      "other-unscored" if rule else "unresolved-rule")
                       else:
                           category = "critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4 else "low"
-                      counts[category] = counts.get(category, 0) + 1
-          # Do not publish source locations or vulnerability details in logs.
-          print("CODEQL_FINDING_COUNTS|" + os.environ["LANGUAGE"] + "|" + json.dumps(counts, sort_keys=True))
+                      identifier = rule.get("id") or result.get("ruleId") or "unknown"
+                      if not isinstance(identifier, str) or not re.fullmatch(r"[A-Za-z0-9_./-]{1,120}", identifier):
+                          identifier = "unknown"
+                      counts[category] += 1
+                      rule_counts[category + ":" + identifier] += 1
+          # Aggregate only rule identifiers; never log source, locations,
+          # traces, message text, secrets, or raw SARIF.
+          language = os.environ["LANGUAGE"]
+          print("CODEQL_FINDING_COUNTS|" + language + "|" + json.dumps(counts, sort_keys=True))
+          print("CODEQL_RULE_COUNTS|" + language + "|" + json.dumps(rule_counts, sort_keys=True))
+          print("CODEQL_OTHER_RESULT_KINDS|" + language + "|" + json.dumps(other_kinds, sort_keys=True))
           PY

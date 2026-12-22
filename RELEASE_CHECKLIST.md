@@ -36,6 +36,12 @@ Check the exact source revision, version, test outcomes, package integrity, sour
 
 ### Release pipeline isolation
 
-- [ ] Qualify the unified read-only build and artifact handoff on the stabilization branch.
+- [x] Unified read-only build and artifact handoff passed on stabilization ([51001494934](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51001494934)); publisher skipped as required.
 - [ ] Verify the separate main-only publisher against the final baseline, including exact artifact names, checksum and provenance checks.
 - [ ] Confirm repository-level branch/ruleset protections and vulnerability reporting; source workflow permissions do not substitute for those settings.
+
+### Automated security analysis
+
+- [x] Initial CodeQL workflow executed all four language analyses ([51002299765](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51002299765)).
+- [ ] Classify and review the single unscored Python result; initial results for C#, JavaScript/TypeScript, and Actions were empty.
+- [ ] Confirm Dependabot operation on the final main branch; source configuration alone does not establish activation.
