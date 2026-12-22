@@ -61,7 +61,7 @@ The x64 Windows Setup executable includes Git Monitor, its launcher, its icon an
 3. The first launch opens a centered setup window. Select **Restricted token (recommended)** and follow the steps in Connect securely above. To use an existing configured account, choose Refresh connection. For the optional CLI mode, deliberately choose GitHub CLI sign-in and follow the browser flow. If CLI is not detected, the application offers a verified portable download or lets you locate a trusted copy. Select repositories with checkboxes or Add by name, then choose Start monitoring.
 4. To repair this version or uninstall, reopen the same Setup executable and select the existing installation folder. Uninstall removes only verified package files and matching shortcuts. Settings, GitHub credentials, unrelated files and locally edited package files are preserved. Unpin a taskbar pin manually if desired.
 
-Keep the original Setup executable for removal. This alpha supports same-package repair and explicit in-place updates of intact installations, preserving the existing runtime configuration and shortcuts. Locally modified or unknown payloads are refused, and failed writes are rolled back. The public alpha package is unsigned. Verify the checksum for the exact release before installing. See [SIGNING.md](SIGNING.md) for signing status.
+Keep the original Setup executable for removal. This alpha supports same-package repair and explicit in-place updates of intact installations, preserving the existing runtime configuration and shortcuts. Locally modified or unknown payloads are refused, and failed writes are rolled back. The public alpha package is unsigned. Verify the checksum for the exact release before installing. See the [Code signing policy](SIGNING.md) for signing status.
 
 ## Build the Windows package
 
@@ -88,9 +88,13 @@ Right-click the monitor and choose Setup / display options to discover and selec
 
 The default configuration directory, when --config-dir is not supplied, is the user's LocalAppData/PurgeCityProjects/GitMonitor. A portable directory on another drive is supported.
 
-## License, privacy and code signing
+## License and privacy
 
-Git Monitor is free, community-supported software licensed under [GPL v3](LICENSE). No payment or subscription is required. See [NOTICE](NOTICE.md), [official branding](BRANDING.md), [privacy policy](PRIVACY.md), [security policy](https://github.com/PurgeCityProjects/GitMonitor/blob/main/SECURITY.md), [contributing](https://github.com/PurgeCityProjects/GitMonitor/blob/main/CONTRIBUTING.md), and the [code signing policy](SIGNING.md). SignPath Foundation signing is planned, not approved or active.
+Git Monitor is free, community-supported software licensed under [GPL v3](LICENSE). No payment or subscription is required. See [NOTICE](NOTICE.md), [official branding](BRANDING.md), [privacy policy](PRIVACY.md), [security policy](https://github.com/PurgeCityProjects/GitMonitor/blob/main/SECURITY.md), [contributing](https://github.com/PurgeCityProjects/GitMonitor/blob/main/CONTRIBUTING.md), and the [Code signing policy](SIGNING.md).
+
+## Code signing policy
+
+**Requested service, subject to acceptance:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Git Monitor's current a19 downloads are unsigned; the Foundation has not approved the project and no certificate, signature, or endorsement is claimed. See the [Code signing policy](SIGNING.md) for the proposed signing roles, build verification and approval requirements, and the [Privacy policy](PRIVACY.md) for data handling.
 
 ## GitHub access and privacy
 
