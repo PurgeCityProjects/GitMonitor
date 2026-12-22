@@ -1,0 +1,75 @@
+name: Publish code signing policy notice for existing a19
+on:
+  push:
+    branches: [maintenance/signpath-policy]
+    paths:
+      - '.github/workflows/signpath-release-notice.yml'
+permissions:
+  contents: read
+concurrency:
+  group: git-monitor-signpath-release-notice
+  cancel-in-progress: false
+jobs:
+  update-release-description:
+    if: github.repository == 'PurgeCityProjects/GitMonitor' && github.event.repository.private == false && github.ref == 'refs/heads/maintenance/signpath-policy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Update existing release notes only and verify frozen asset identity
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/PurgeCityProjects/GitMonitor"
+          verify_release() {
+            jq -e '
+              .id == 492468667 and .tag_name == "v0.1.0a19"
+              and .target_commitish == "28311a4bc5fdc5bbda1d77dd690919c54efb8c86"
+              and .draft == false and .prerelease == true
+              and (.assets | length) == 4
+              and (.assets | map({key: .name, value: .digest}) | from_entries) == {
+                "BUILD.json": "sha256:18922e0fcfb5bc516194eaf67a28d1d8ddbf8821d001e1c0c0f1d798d8d74638",
+                "GitMonitor-Setup.exe": "sha256:05f15ae7523dda1b0ba3ece47048fd3e5993a9236be3c3ea44603312414af3d7",
+                "GitMonitor-source.zip": "sha256:729e80ec32284df7f92472bb9dc16fad2908ed09c6dd3c4accce5ea53f50f2c3",
+                "SHA256SUMS.txt": "sha256:ae34b6aa7a86ef0dd85964a357223847e2caf51c8f9cffae183c326cab329e6f"
+              }
+            ' >/dev/null
+          }
+          before="$(gh api "$repo/releases/tags/v0.1.0a19")"
+          verify_release <<< "$before"
+          test "$(gh api "$repo/git/ref/tags/v0.1.0a19" --jq '.object.sha')" = "28311a4bc5fdc5bbda1d77dd690919c54efb8c86"
+          notes="$(cat <<'EOF'
+          Git Monitor is a free, GPLv3-licensed Windows desktop utility for viewing GitHub Actions self-hosted runner availability, active workflow status and completion notifications, with optional private-network phone access.
+
+          ## Downloads and verification
+
+          This is an **unsigned public alpha**. Download the Setup executable and the matching SHA256SUMS.txt, and verify the installer SHA-256 before running it. Exact source archive and build metadata are included. Checksums do not establish publisher identity or independent security certification.
+
+          - [Installation and removal instructions](https://github.com/PurgeCityProjects/GitMonitor#install-the-windows-package)
+          - [Windows qualification: 67 passing tests](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51009268781)
+          - [CodeQL analysis: zero reported findings](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/51009268709)
+
+          ## Code signing policy
+
+          Requested service, subject to acceptance: free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). The project is preparing its application; signing is not yet approved or active. These a19 files remain unsigned.
+
+          [Code signing policy](https://github.com/PurgeCityProjects/GitMonitor/blob/main/SIGNING.md) · [Privacy policy](https://github.com/PurgeCityProjects/GitMonitor/blob/main/PRIVACY.md)
+          EOF
+          )"
+          oldbody="$(jq -r '.body // ""' <<< "$before")"
+          if [[ "$oldbody" != "Unsigned alpha. Verify SHA256SUMS.txt before installing. Exact source archive and build metadata included. Checksums do not establish publisher identity or independent security certification." && "$oldbody" != "$notes" ]]; then
+            echo "Unexpected release description; refusing to overwrite newer edits."
+            exit 1
+          fi
+          if [[ "$oldbody" != "$notes" ]]; then
+            gh api --method PATCH "$repo/releases/492468667" -f body="$notes" --silent
+          fi
+          after="$(gh api "$repo/releases/tags/v0.1.0a19")"
+          verify_release <<< "$after"
+          test "$(jq -r '.body' <<< "$after")" = "$notes"
+          test "$(jq -c '.assets | map({id,name,digest,size}) | sort_by(.id)' <<< "$before")" = "$(jq -c '.assets | map({id,name,digest,size}) | sort_by(.id)' <<< "$after")"
+          test "$(gh api "$repo/git/ref/tags/v0.1.0a19" --jq '.object.sha')" = "28311a4bc5fdc5bbda1d77dd690919c54efb8c86"
+          echo "GIT_MONITOR_SIGNING_NOTICE_VERIFIED|notes_only|four_original_assets|original_tag|unsigned"
