@@ -11,6 +11,7 @@ import time
 import unittest
 from types import SimpleNamespace
 from git_monitor import mobile_monitor as m
+from git_monitor import mobile_storage as storage
 from git_monitor.monitor import Runner, Light, Assignment, Snapshot
 
 class Mobile(unittest.TestCase):
@@ -79,31 +80,46 @@ class Mobile(unittest.TestCase):
             self.assertEqual(s.pairing_state(),("",True))
             self.assertEqual(s.pair(code),(401,None))
 
+    def test_phone_storage_shares_path_validation(self):
+        from git_monitor import mobile_trust
+        self.assertIs(mobile_trust.ordinary, storage.ordinary)
+        self.assertIs(m.ordinary, storage.ordinary)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            file = root / "record"
+            file.write_text("fixture", encoding="utf-8")
+            self.assertEqual(storage.ordinary(root, True), root)
+            self.assertEqual(storage.ordinary(file), file)
+            with self.assertRaises(RuntimeError):
+                storage.ordinary(file, True)
+            with self.assertRaises(RuntimeError):
+                storage.ordinary(root)
+
     def test_reject_broad_phone_key_folder_access(self):
         with tempfile.TemporaryDirectory() as d:
             parent=Path(d)/"parent"
             parent.mkdir()
             if m.os.name=="nt":
                 # A broader parent DACL must not leak into the new directory.
-                m.command([m.system_exe("icacls.exe"),parent,"/grant","*S-1-1-0:(OI)(CI)R"])
+                storage.command([storage.system_exe("icacls.exe"),parent,"/grant","*S-1-1-0:(OI)(CI)R"])
             folder=parent/"private"
-            m.private_folder(folder)
-            m.verify_private_paths((folder,),(folder,))
+            storage.private_folder(folder)
+            storage.verify_private_paths((folder,),(folder,))
             if m.os.name=="nt":
                 # Check a real broad Windows ACL, not just a simulated error.
-                m.command([m.system_exe("icacls.exe"),folder,"/grant","*S-1-1-0:(OI)(CI)R"])
+                storage.command([storage.system_exe("icacls.exe"),folder,"/grant","*S-1-1-0:(OI)(CI)R"])
                 try:
                     with self.assertRaisesRegex(RuntimeError,"unexpected access grant"):
-                        m.verify_private_paths((folder,),(folder,))
+                        storage.verify_private_paths((folder,),(folder,))
                     with self.assertRaisesRegex(RuntimeError,"unexpected access grant"):
-                        m.private_folder(folder)
+                        storage.private_folder(folder)
                 finally:
-                    m.command([m.system_exe("icacls.exe"),folder,"/remove:g","*S-1-1-0"])
-                m.verify_private_paths((folder,),(folder,))
+                    storage.command([storage.system_exe("icacls.exe"),folder,"/remove:g","*S-1-1-0"])
+                storage.verify_private_paths((folder,),(folder,))
             else:
                 folder.chmod(0o755)
                 with self.assertRaises(RuntimeError):
-                    m.verify_private_paths((folder,),(folder,))
+                    storage.verify_private_paths((folder,),(folder,))
 
     def test_bounded_post_rejects_ambiguous_framing_without_reading(self):
         from unittest.mock import Mock

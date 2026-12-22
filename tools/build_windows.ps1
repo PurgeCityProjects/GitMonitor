@@ -21,7 +21,7 @@ try{
     $env:TEMP=$stage;$env:TMP=$stage;$env:PYTHONDONTWRITEBYTECODE='1'
     $payload=Join-Path $stage 'payload'
     [void][IO.Directory]::CreateDirectory((Join-Path $payload 'git_monitor'))
-    foreach($name in @('__init__.py','__main__.py','config.py','github.py','icon.py','monitor.py','ui.py','theme.py','windows.py','worker.py','mobile_monitor.py','mobile_tls_windows.py','mobile_trust.py')){
+    foreach($name in @('__init__.py','__main__.py','config.py','github.py','icon.py','monitor.py','ui.py','theme.py','windows.py','worker.py','mobile_monitor.py','mobile_tls_windows.py','mobile_trust.py','mobile_storage.py')){
         Copy-Item -LiteralPath (Join-Path $source ('git_monitor\'+$name)) -Destination (Join-Path $payload ('git_monitor\'+$name))
     }
     [void][IO.Directory]::CreateDirectory((Join-Path $payload 'git_monitor\mobile_web'))

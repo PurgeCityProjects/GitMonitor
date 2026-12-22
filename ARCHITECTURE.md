@@ -30,7 +30,8 @@ The worker owns collection; the mobile companion consumes the desktop snapshot a
 | git_monitor/ui.py | Desktop monitor and configuration dialogs |
 | git_monitor/theme.py, icon.py | Shared visual identity and procedural assets |
 | git_monitor/windows.py | Native desktop integration and scoped Credential Manager operations |
-| git_monitor/mobile_monitor.py | Private network selection, ACL checks, HTTPS, pairing, feed and HTTP routes |
+| git_monitor/mobile_monitor.py | Private network selection, HTTPS, pairing, feed and HTTP routes |
+| git_monitor/mobile_storage.py | Shared path validation, protected directory creation and private file ownership/ACL verification |
 | git_monitor/mobile_tls_windows.py | Native CNG RSA generation/signing and fixed certificate encoding |
 | git_monitor/mobile_trust.py | Hashed phone verifier and atomic trust record |
 | git_monitor/mobile_web/ | Local PWA; offline shell only, no cached private status |

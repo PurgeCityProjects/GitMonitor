@@ -12,18 +12,11 @@ import re
 import secrets
 import threading
 
+from .mobile_storage import ordinary
+
 TOKEN=re.compile(r"[A-Za-z0-9_-]{43}")
 DIGEST=re.compile(r"[a-f0-9]{64}")
 COOKIE_MAX_AGE=400*24*60*60
-
-def ordinary(path, directory=False):
-    for p in (*reversed(path.parents),path):
-        st=p.lstat()
-        if p.is_symlink() or getattr(st,"st_file_attributes",0)&1024:
-            raise RuntimeError("Redirected phone trust path.")
-    if not (path.is_dir() if directory else path.is_file()):
-        raise RuntimeError("Invalid phone trust path.")
-    return path
 
 class PhoneTrust:
     """The caller creates the directory using its existing owner-only ACL."""

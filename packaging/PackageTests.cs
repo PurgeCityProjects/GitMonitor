@@ -43,9 +43,9 @@ internal static class PackageTests
             Package package = Package.Load();
             var config = new RuntimeConfig(python, data);
             package.Install(app, config, linkPaths, scratch);
-            Require(Directory.GetFiles(app, "*", SearchOption.AllDirectories).Length == 30, "Unexpected runtime file count");
+            Require(Directory.GetFiles(app, "*", SearchOption.AllDirectories).Length == 31, "Unexpected runtime file count");
             Require(linkPaths.All(p => Shortcut.Matches(p, exe)), "Shortcut qualification failed");
-            Console.WriteLine("PACKAGE_FRESH_INSTALL_PASS|30_owned_files|three_shortcuts|GPL_and_privacy");
+            Console.WriteLine("PACKAGE_FRESH_INSTALL_PASS|31_installed_files|three_shortcuts|GPL_and_privacy");
             using (var child = Process.Start(new ProcessStartInfo(exe, "--verify")
                 { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = app }))
             {
@@ -67,7 +67,7 @@ internal static class PackageTests
             byte[] currentModule = File.ReadAllBytes(priorModule);
             File.AppendAllText(priorModule, "\n# previous release fixture\n");
             string receiptPath = Path.Combine(app, Product.Receipt);
-            var addedPaths = new[] { @"git_monitor\mobile_monitor.py", @"git_monitor\mobile_tls_windows.py", @"git_monitor\mobile_trust.py", @"git_monitor\mobile_web\app.js", @"git_monitor\mobile_web\app.css", @"git_monitor\mobile_web\index.html", @"git_monitor\mobile_web\manifest.webmanifest", @"git_monitor\mobile_web\sw.js", @"MOBILE.md" };
+            var addedPaths = new[] { @"git_monitor\mobile_monitor.py", @"git_monitor\mobile_tls_windows.py", @"git_monitor\mobile_trust.py", @"git_monitor\mobile_web\app.js", @"git_monitor\mobile_web\app.css", @"git_monitor\mobile_web\index.html", @"git_monitor\mobile_web\manifest.webmanifest", @"git_monitor\mobile_web\sw.js", @"MOBILE.md", @"git_monitor\mobile_storage.py" };
             foreach (string added in addedPaths) File.Delete(Path.Combine(app, added));
             string priorManifest = Product.Hash(Product.Utf8.GetBytes(String.Join("\n",
                 Directory.GetFiles(app, "*", SearchOption.AllDirectories)
@@ -90,6 +90,29 @@ internal static class PackageTests
                 Product.HashFile(settings) == originalSettings && Product.HashFile(start) == previousShortcut &&
                 File.ReadAllText(extra) == "keep", "Upgrade failed to preserve settings or shortcuts");
             Console.WriteLine("PACKAGE_VERSION_UPGRADE_PASS|verified_previous_receipt|settings_and_shortcuts_preserved");
+            // Exercise the immediately preceding public package layout as well.
+            // Its receipt cannot claim the newly introduced private-storage module.
+            string newStorage = Path.Combine(app, @"git_monitor\mobile_storage.py");
+            File.Delete(newStorage);
+            string a18Manifest = Product.Hash(Product.Utf8.GetBytes(String.Join("\n",
+                Directory.GetFiles(app, "*", SearchOption.AllDirectories)
+                    .Where(path => path != receiptPath && path != Path.Combine(app, Product.Runtime) && path != extra)
+                    .Select(path => path.Substring(app.Length + 1))
+                    .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+                    .Select(path => path + "|" + Product.HashFile(Path.Combine(app, path))))));
+            File.WriteAllText(receiptPath, Product.Id + "|0.1.0a18|" + a18Manifest + "\n" +
+                Product.HashFile(Path.Combine(app, Product.Runtime)) + "\n", Product.Utf8);
+            File.WriteAllText(newStorage, "unrelated");
+            bool storageCollisionRefused = false;
+            try { package.Upgrade(app, scratch); } catch (IOException) { storageCollisionRefused = true; }
+            Require(storageCollisionRefused && File.ReadAllText(newStorage) == "unrelated",
+                "Upgrade overwrote an unowned storage module");
+            File.Delete(newStorage);
+            package.Upgrade(app, scratch);
+            Require(File.Exists(newStorage) && Product.HashFile(settings) == originalSettings
+                && Product.HashFile(start) == previousShortcut && File.ReadAllText(extra) == "keep",
+                "Previous public package layout did not upgrade safely");
+            Console.WriteLine("PACKAGE_A18_LAYOUT_UPGRADE_PASS|new_module_collision_refused|settings_preserved");
             string newReceipt = File.ReadAllText(receiptPath);
             File.WriteAllText(receiptPath, newReceipt.Replace(Product.Id + "|" + Product.Version + "|", Product.Id + "|9999.0.0|"), Product.Utf8);
             bool downgradeRefused = false;

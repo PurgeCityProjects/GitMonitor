@@ -2,7 +2,7 @@
 
 Your runners. At a glance.
 
-**Public alpha project.** This source revision is 0.1.0a18. Download only published, qualified versions from the [official releases page](https://github.com/PurgeCityProjects/GitMonitor/releases). Releases are currently unsigned and have not undergone an independent security audit. A free, local, compact Windows utility for monitoring selected GitHub repositories' self-hosted Actions runners. It does not require another hosted service or a running browser dashboard.
+**Public alpha project.** This source revision is 0.1.0a19. Download only published, qualified versions from the [official releases page](https://github.com/PurgeCityProjects/GitMonitor/releases). Releases are currently unsigned and have not undergone an independent security audit. A free, local, compact Windows utility for monitoring selected GitHub repositories' self-hosted Actions runners. It does not require another hosted service or a running browser dashboard.
 
 ## Features
 

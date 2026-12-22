@@ -14,9 +14,13 @@ Evidence: [hosted Windows qualification and publication](https://github.com/Purg
 
 These receipts apply to a17 only. Every changed runtime or installer must pass the public workflow before a newer version is published. Static checks and tests do not establish that software is vulnerability-free.
 
+## Qualified successor: v0.1.0a18
+
+[Hosted qualification](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/50998467102) passed 64 tests, including native Credential Manager roundtrip and isolation using synthetic credentials, default-mode migration, cached-data invalidation, and installer lifecycle checks.
+
 ## Outstanding trust and release-readiness work
 
-- [ ] Native Credential Manager integration and isolation; real selected-repository restricted-token access and denied/expired token behavior.
+- [ ] Real selected-repository restricted-token access and denied/expired token behavior; synthetic native Credential Manager integration passed in a18.
 - [ ] Normal non-elevated Windows installation, actual account access to two independent runner inventories, offline behavior, desktop controls and clean shutdown.
 - [ ] Real phone acceptance: CA installation, local HTTPS, pairing, restart, revocation and retirement; do not replace an existing trusted companion until acceptance.
 - [ ] Confirm free repository code scanning, secret scanning, push protection, dependency alerts where supported, and private vulnerability reporting.

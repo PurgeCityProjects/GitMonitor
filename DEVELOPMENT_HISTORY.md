@@ -1,0 +1,45 @@
+# Development and qualification history
+
+Git Monitor's public baseline is being consolidated after an initial alpha
+development period. This record preserves material engineering decisions,
+verified results and remaining limitations rather than presenting every
+intermediate experiment as a supported release.
+
+## Verified milestones
+
+| Candidate | Evidence | Outcome |
+| --- | --- | --- |
+| a14 | [Public source import](https://github.com/PurgeCityProjects/GitMonitor/commit/4cee55fe820531193a3aabc646bde271a0a53cbc) | 45-file standalone source snapshot; approved compact UI with soft lavender menu and black text. |
+| a14 | [Hosted build](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/50988758029) | 56/59 tests; hosted Windows phone directory protection failed closed; no installer published. |
+| a15 | [Hosted build](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/50990212818) | 57/60; diagnostic identified an unexpected access grant; no installer published. |
+| a16 | [Hosted build](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/50993588892) | 59/60; native protected directory creation passed; a foreign-origin POST response reset the connection; no installer published. |
+| a17 | [Hosted build](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/50995698746) | 61/61; bounded HTTP body handling, native TLS, pairing, revocation and installer lifecycle passed. First unsigned public alpha. |
+| a18 | [Hosted build](https://github.com/PurgeCityProjects/GitMonitor/actions/runs/50998467102) | 64/64; native Credential Manager storage/isolation, safer new-install default, old settings compatibility, cached-data clearing and installer lifecycle passed. Documentation reconciled. |
+
+a17 source: `14e61589b733d0c64d27e845d8153fca76163734`.
+a18 source: `73795a92b9410c89361de6e0095de30327e69a31`.
+
+The a17 unsigned installer SHA-256 was
+`ae1cb48b6f7bcc8f444d955c711652bd8513842051d3d8e2cce270d8b4cb3349`;
+the a18 unsigned installer SHA-256 was
+`3f5accad35c01749288a2fee82e5496ff22252ff78966d22b83845bce7ade6b9`.
+These are historical build identifiers, not recommendations to install old versions.
+
+## Stabilization and evidence policy
+
+- Qualify further changes on a dedicated source branch without publishing
+  intermediate installers.
+- Preserve the validated compact display, secure authentication defaults,
+  optional phone companion, and verified upgrade behavior.
+- Consolidate duplicate code and separate security boundaries before the
+  next official baseline.
+- Record exact commit/run identities and outcomes. Retain development
+  history separately from the cleaned-up baseline; do not falsify past results.
+- Replace superseded public downloads only after the new exact-source
+  release succeeds. Earlier downloaded copies cannot be recalled.
+- Tests and initial static checks are not an independent security audit.
+  Real-device acceptance, repository safeguards and code signing remain
+  separate requirements; see RELEASE_CHECKLIST.md.
+
+No private parent-repository history, personal settings or credentials are
+included in this development record.

@@ -30,7 +30,9 @@ namespace PurgeCity.GitMonitor
             @"git_monitor\mobile_web\sw.js",
             @"MOBILE.md"
         };
-        private static readonly string[] Owned = LegacyOwned.Concat(MobileOwned).ToArray();
+        private static readonly string[] PhoneStorageOwned = { @"git_monitor\mobile_storage.py" };
+        private static readonly string[] BeforePhoneStorage = LegacyOwned.Concat(MobileOwned).ToArray();
+        private static readonly string[] Owned = BeforePhoneStorage.Concat(PhoneStorageOwned).ToArray();
         private readonly Dictionary<string, byte[]> files;
         private readonly string receiptPrefix;
         private Package(Dictionary<string, byte[]> files)
@@ -100,12 +102,19 @@ namespace PurgeCity.GitMonitor
                 match.Groups[5].Success ? Int32.Parse(match.Groups[5].Value) : 0 };
         }
 
-        private static bool IsOlder(string previous)
+        private static bool IsBefore(string previous, string boundary)
         {
-            int[] oldParts = VersionParts(previous), newParts = VersionParts(Product.Version);
+            int[] oldParts = VersionParts(previous), newParts = VersionParts(boundary);
             for (int i = 0; i < oldParts.Length; i++)
                 if (oldParts[i] != newParts[i]) return oldParts[i] < newParts[i];
             return false;
+        }
+
+        private static string[] OwnedForVersion(string version)
+        {
+            if (IsBefore(version, "0.1.0a8")) return LegacyOwned;
+            if (IsBefore(version, "0.1.0a19")) return BeforePhoneStorage;
+            return Owned;
         }
 
         // Verify the previous complete owned payload against its original receipt.
@@ -123,16 +132,11 @@ namespace PurgeCity.GitMonitor
                 !System.Text.RegularExpressions.Regex.IsMatch(identity[2], "^[0-9a-f]{64}$") ||
                 !System.Text.RegularExpressions.Regex.IsMatch(lines[1], "^[0-9a-f]{64}$"))
                 throw new IOException("Unrecognized installation receipt.");
-            if (!IsOlder(identity[1])) throw new IOException("An upgrade must use a newer version.");
+            if (!IsBefore(identity[1], Product.Version)) throw new IOException("An upgrade must use a newer version.");
             var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            // Releases before a8 used the fixed, smaller desktop-only payload.
-            // New paths must be absent; no existing unrelated file is overwritten.
-            int[] oldVersion = VersionParts(identity[1]);
-            int[] mobileIntroduced = VersionParts("0.1.0a8");
-            bool legacy = false;
-            for (int i = 0; i < oldVersion.Length; i++)
-                if (oldVersion[i] != mobileIntroduced[i]) { legacy = oldVersion[i] < mobileIntroduced[i]; break; }
-            foreach (string relative in (legacy ? LegacyOwned : Owned))
+            // Select the fixed historical ownership list, not the files found on disk.
+            // New paths must be absent; an unrelated file is never adopted.
+            foreach (string relative in OwnedForVersion(identity[1]))
             {
                 string path = Product.Child(root, relative);
                 Product.NoRedirect(path);
